@@ -26,11 +26,11 @@ FFMPEG_CFLAGS := $(shell pkg-config --cflags libavformat libavcodec libswscale l
 FFMPEG_LIBS   := $(shell pkg-config --libs libavformat libavcodec libswscale libswresample libavutil 2>/dev/null)
 
 ifeq ($(TARGET_OS),windows)
-  TARGET := Shock.exe
+  TARGET := Shock-win64.exe
   PLATFORM_LIBS := -lz $(OPENMP)
   LDFLAGS := -static-libgcc -static-libstdc++
 else
-  TARGET := Shock
+  TARGET := Shock-linux64
   PLATFORM_LIBS := -lGL -ldl -lz $(OPENMP)
   LDFLAGS :=
 endif
@@ -49,7 +49,7 @@ SRCS := src/main.cpp src/ui.cpp src/drive.cpp src/parser.cpp src/vm.cpp \
 OBJS := $(SRCS:.cpp=.o)
 DEPS := $(OBJS:.o=.d)
 
-.PHONY: all clean native windows
+.PHONY: all clean native linux32 windows windows32
 
 all: $(TARGET)
 	@echo "Successfully builded!"
@@ -57,8 +57,17 @@ all: $(TARGET)
 native: CXXFLAGS += -march=native
 native: clean all
 
+# 32-bit builds (need 32-bit dev libraries installed)
+linux32: TARGET := Shock-linux32
+linux32: CXXFLAGS += -m32
+linux32: LDFLAGS += -m32
+linux32: clean all
+
 windows:
 	$(MAKE) TARGET_OS=windows CXX=x86_64-w64-mingw32-g++ all
+
+windows32:
+	$(MAKE) TARGET_OS=windows TARGET=Shock-win32.exe CXX=i686-w64-mingw32-g++ all
 
 $(TARGET): $(OBJS)
 	$(CXX) -o $@ $^ $(LDFLAGS) $(LIBS)
@@ -67,6 +76,6 @@ $(TARGET): $(OBJS)
 	$(CXX) $(CXXFLAGS) -c -o $@ $<
 
 clean:
-	rm -f $(OBJS) $(DEPS) $(TARGET) Shock.exe
+	rm -f $(OBJS) $(DEPS) $(TARGET) Shock.exe Shock-win64.exe Shock-win32.exe Shock Shock-linux64 Shock-linux32
 
 -include $(DEPS)
