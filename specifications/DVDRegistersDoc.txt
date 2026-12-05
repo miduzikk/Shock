@@ -1,0 +1,73 @@
+System Parameter Registers (SPRM)
+• SPRM 0 | Name: (none) | Contents: preferred menu language
+	• Allowable values: ISO 639 code
+	• Default: player specific
+• SPRM 1 | Name: ASTN | Contents: audio stream number
+	• Allowable values: 0-7, 15(none)
+	• Default: 15
+• SPRM 2 | Name: SPSTN | Contents: sub-picture stream number
+	• Allowable values: bit0-bit5: 0-31, 62(none), 63(forced); bit6=0 - do not display
+	• Default: 62
+• SPRM 3 | Name: AGLN | Contents: angle number
+	• Allowable values: 1-9
+	• Default: 1
+• SPRM 4 | Name: TTN | Contents: title number in volume
+	• Allowable values: 1-99
+	• Default: 1
+• SPRM 5 | Name: VTS_TTN | Contents: title number in VTS
+	• Allowable values: 1-99
+	• Default: 1
+• SPRM 6 | Name: TT_PGCN | Contents: PGC number
+	• Allowable values: 1-32767
+	• Default: (blank)
+• SPRM 7 | Name: PTTN | Contents: PTT number
+	• Allowable values: 1-99
+	• Default: 1
+• SPRM 8 | Name: HL_BTNN | Contents: highlighted button number
+	• Allowable values: bit10-bit15: 1-36, bit0-bit9 = 0
+	• Default: 1 (1024)
+• SPRM 9 | Name: NVTMR | Contents: navigation timer
+	• Allowable values: 0-65535 (seconds)
+	• Default: 0
+• SPRM 10 | Name: NV_PGCN | Contents: PGC jump for nav timer
+	• Allowable values: 1-32767 (PGC in current title)
+	• Default: (blank)
+• SPRM 11 | Name: AMXMD | Contents: Karaoke audio mixing mode
+	• Allowable values: bit set indicate mix ch to ch; bit2 2->1, bit3 3->1, bit4 4->1, bit10 2->0, bit11 3->0, bit12 4->0
+	• Default: 0
+• SPRM 12 | Name: CC_PLT | Contents: parental management country code
+	• Allowable values: ISO 3166 code
+	• Default: player specific
+• SPRM 13 | Name: PLT | Contents: parental level
+	• Allowable values: 1-8, 15(none)
+	• Default: player specific
+• SPRM 14 | Name: (none) | Contents: video preference and current mode
+	• Allowable values: bit10-bit11 preferred display aspect ratio: 0=4:3, 1=not specified, 2=reserved, 3=16:9; bit8-bit9 current video mode: 0=normal, 1=pan/scan, 2=letterbox, 3=reserved
+	• Default: player specific
+• SPRM 15 | Name: (none) | Contents: player audio capabilities
+	• Allowable values: 0=cannot play; bit2: SDDS karaoke, bit3: DTS karaoke, bit4: MPEG karaoke, bit6: Dolby karaoke, bit7: PCM karaoke, bit10: SDDS, bit11: DTS, bit12: MPEG, bit14: Dolby
+	• Default: player specific
+• SPRM 16 | Name: (none) | Contents: preferred audio language
+	• Allowable values: ISO 639 code
+	• Default: 0xFFFF
+• SPRM 17 | Name: (none) | Contents: preferred audio language extension
+	• Allowable values: 0=not specified, 1=normal, 2=for visually impaired, 3=director comments, 4=alternate director comments
+	• Default: 0
+• SPRM 18 | Name: (none) | Contents: preferred sub-picture language
+	• Allowable values: ISO 639 code
+	• Default: 0xFFFF
+• SPRM 19 | Name: (none) | Contents: preferred sub-picture language extension
+	• Allowable values: 0=not specified, 1=normal, 2=large, 3=children, 5=normal captions, 6=large captions, 7=childrens captions, 9=forced, 13=director comments, 14=large director comments, 15=director comments for children
+	• Default: 0
+• SPRM 20 | Name: (none) | Contents: player region code (mask)
+	• Allowable values: bit set for each enabled region, bit0=region 1
+	• Default: player specific
+• SPRM 21 | Name: (none) | Contents: reserved
+	• Allowable values: (blank)
+	• Default: (blank)
+• SPRM 22 | Name: (none) | Contents: reserved
+	• Allowable values: (blank)
+	• Default: (blank)
+• SPRM 23 | Name: (none) | Contents: reserved for extended playback mode
+	• Allowable values: (blank)
+	• Default: (blank)

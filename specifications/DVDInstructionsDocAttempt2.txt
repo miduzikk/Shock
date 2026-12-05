@@ -1,0 +1,811 @@
+---------------------------------
+Информация
+---------------------------------
+
+Compare operation codes
+• Alternate mnemonic: BC
+	• Register to register: M = 1, operation: RegX & RegY
+	• Register to constant: M = 9, operation: RegX & K
+	• Comments: Bitwise compare, the two operands are anded, if the result is non-zero the condition is true
+• Alternate mnemonic: EQ
+	• Register to register: M = 2, operation: RegX == RegY
+	• Register to constant: M = A, operation: RegX == K
+	• Comments: If the two operands are equal the condition is true
+• Alternate mnemonic: NE
+	• Register to register: M = 3, operation: RegX != RegY
+	• Register to constant: M = B, operation: RegX != K
+	• Comments: If the two operands are not equal the condition is true
+• Alternate mnemonic: GE
+	• Register to register: M = 4, operation: RegX >= RegY
+	• Register to constant: M = C, operation: RegX >= K
+	• Comments: If RegX is greater than or equal to the right operand the condition is true
+• Alternate mnemonic: GT
+	• Register to register: M = 5, operation: RegX > RegY
+	• Register to constant: M = D, operation: RegX > K
+	• Comments: If RegX is greater than the right operand the condition is true
+• Alternate mnemonic: LE
+	• Register to register: M = 6, operation: RegX <= RegY
+	• Register to constant: M = E, operation: RegX <= K
+	• Comments: If RegX is less than or equal to the right operand the condition is true
+• Alternate mnemonic: LT
+	• Register to register: M = 7, operation: RegX < RegY
+	• Register to constant: M = F, operation: RegX < K
+	• Comments: If RegX is less than the right operand the condition is true
+Register Codes
+• 0x00 through 0x0F: General Purpose registers 0 to 15 (GPRM)
+• 0x80 through 0x97: System Parameter registers 0 to 23 (SPRM)
+• all others: do not use
+
+
+Virtual Machine Jumps and Calls
+
+
+General Architecture Overview (Diagram Context)
+
+The DVD Virtual Machine navigation space is divided into 4 domains:
+1. First Play domain: Contains the First Play PGC (labeled A).
+2. Video Manager (VMG) domain: Contains VMG Menus, e.g., English (labeled B).
+3. VTS Menu domain: Contains menus for specific Video Title Sets (VTS1, VTS2, etc.), e.g., English in VTS1 (labeled C).
+4. VTS Title domain: Contains titles and Program Chains (PGCs) for specific Video Title Sets (VTS1, VTS2, etc.), e.g., Title 1 PGC D and PGC E in VTS1.
+
+1. From the First Play Program Chain (FP-PGC)
+
+Source: A (First Play PGC)
+• Transition 1 (Arrow from A to B):
+	• Jump to: Video Manager - Title Menu or any PGC in VMG
+	• Instruction: JumpSS
+• Transition 2 (Arrow from A to VTS1 Menu domain):
+	• Jump to: VTS Menu domain - Root Menu
+	• Instruction: JumpSS
+• Transition 3 (Arrow from A to VTS1 Title domain):
+	• Jump to: VTS Title domain - Title
+	• Instruction: JumpTT
+
+2. From the Video Manager domain (VMG)
+
+Source: B (VMG)
+• Transition 4 (Arrow from B to A):
+	• Jump to: First Play domain - First Play PGC
+	• Instruction: JumpSS
+• Transition 5 (Arrow from B to VTS1 Menu domain):
+	• Jump to: VTS Menu domain - Root Menu
+	• Instruction: JumpSS
+• Transition 6 (Arrow from B to VTS1 Title domain):
+	• Jump to: VTS Title domain -> Instruction: JumpTT
+	• Jump to: (resume) -> Instruction: RSM
+
+3. From the Title Set (VTS) Menu domain
+
+Source: C (VTS1 Menu domain)
+• Transition 7 (Arrow from C to A):
+	• Jump to: First Play domain - First Play PGC
+	• Instruction: JumpSS
+• Transition 8 (Arrow from C to B):
+	• Jump to: Video Manager - Title Menu or any PGC in VMG
+	• Instruction: JumpSS
+• Restriction (no arrow):
+	• Jump to: another VTS menu domain
+	• Instruction: not allowed
+• Transition 9 (Arrows from C to Title 1, D, and E inside the same VTS1 Title domain):
+	• Jump to: same VTS Title domain - title -> Instruction: JumpVTS_TT
+	• Jump to: same VTS Title domain - part of title in same VTS -> Instruction: JumpVTS_PTT
+	• Jump to: (resume) -> Instruction: RSM
+• Restriction (no arrow):
+	• Jump to: another VTS title domain
+	• Instruction: not allowed
+
+4. From the Title Set (VTS) Title domain
+
+Source: D (VTS1 Title domain)
+• Transition 10 (Arrow from D to A):
+	• Jump to: First Play domain - First Play PGC
+	• Instruction: CallSS
+• Transition 11 (Arrow from D to B):
+	• Jump to: Video Manager - Title Menu or any PGC in VMG
+	• Instruction: CallSS
+• Transition 12 (Arrow from D to VTS1 Menu domain):
+	• Jump to: same VTS Menu domain - Root Menu
+	• Instruction: CallSS
+• Restriction (no arrow):
+	• Jump to: another VTS menu domain
+	• Instruction: not allowed
+• Transition 13 (Arrows from D to Title 1 and E inside the same VTS1 Title domain):
+	• Jump to: same VTS Title domain - title -> Instruction: JumpVTS_TT
+	• Jump to: same VTS Title domain - part of title in same VTS -> Instruction: JumpVTS_PTT
+• Restriction (no arrow):
+	• Jump to: another VTS title domain
+	• Instruction: not allowed
+
+Optional Link Command details
+• Group 1: K = 1
+	• Comment (applies to all K = 1 commands below): use byte 6 as "HH" in these detailed pages, ignore all other values.
+	• Commands:
+		• K = 1, LL = 00 -> Link Command: LinkNoLink
+		• K = 1, LL = 01 -> Link Command: LinkTopCell
+		• K = 1, LL = 02 -> Link Command: LinkNextCell
+		• K = 1, LL = 03 -> Link Command: LinkPrevCell
+		• K = 1, LL = 05 -> Link Command: LinkTopPG
+		• K = 1, LL = 06 -> Link Command: LinkNextPG
+		• K = 1, LL = 07 -> Link Command: LinkPrevPG
+		• K = 1, LL = 09 -> Link Command: LinkTopPGC
+		• K = 1, LL = 0A -> Link Command: LinkNextPGC
+		• K = 1, LL = 0B -> Link Command: LinkPrevPGC
+		• K = 1, LL = 0C -> Link Command: LinkGoUpPGC
+		• K = 1, LL = 0D -> Link Command: LinkTailPGC
+		• K = 1, LL = 10 -> Link Command: RSM
+• Group 2: Other K values
+	• K = 4, LL = -- (not applicable):
+		• Link Command: LinkPGCN
+		• Comment: use bytes 6 and 7 as "NNNN" in this detailed page, ignore all other values.
+	• K = 5, LL = -- (not applicable):
+		• Link Command: LinkPTTN
+		• Comment: use bytes 6 and 7 as "HTTT" in this detailed page, ignore all other values.
+	• K = 6, LL = -- (not applicable):
+		• Link Command: LinkPGN
+		• Comment: use bytes 6 and 7 as "HHPP" in this detailed page, ignore all other values.
+	• K = 7, LL = -- (not applicable):
+		• Link Command: LinkCN
+		• Comment: use bytes 6 and 7 as "HHNN" in this detailed page, ignore all other values.
+
+---------------------------------
+Инструкции
+---------------------------------
+
+Mnemonic: NOP
+Hex Code: 00 00 00 00 00 00 00 00
+
+Action:	The NOP command does nothing.
+Comments:	While many other combinations translate to NOP, the code 00 00 is the preferred code.
+This command may be conditionally executed, however, since the command does nothing, the result is the same.
+
+Mnemonic: GOTO
+Hex Code:
+00	01	00	00	00	00	00	NN	  unconditional
+00	M1	00	XX	00	YY	00	NN	  M=1-7, Compare register XX to register YY
+00	M1	00	XX	KK	KK	00	NN	  M=9-F, Compare register XX to constant KKKK
+Restrictions:	This command is permitted in Pre and Post commands only.
+Action:	The GOTO command transfers control within the same PGC to the line number in byte 7.
+Order:	If a compare is specified, it is performed first. If the conditions are met the GOTO is executed.
+Comments:	Line numbers are relative to the group of commands (pre or post).
+
+Mnemonic: BREAK
+Hex Code:	00	02	00	00	00	00	00	00	  unconditional
+00	M2	00	XX	00	YY	00	00	  M=1-7, Compare register XX to register YY
+00	M2	00	XX	KK	KK	00	00	  M=9-F, Compare register XX to constant KKKK
+Restrictions:	This command is permitted in Pre and Post commands only.
+Action:	The BREAK command terminates execution of commands.
+Order:	If a compare is specified, it is performed first. If the conditions are met the BREAK is executed.
+Comments:	The action is the same as if the last instruction in the group (pre or post) had finished.
+
+Mnemonic: SetTmpPML
+Hex Code:	00	03	00	00	00	00	0L	NN	  unconditional
+00	M3	00	XX	00	YY	0L	NN	  M=1-7, Compare register XX to register YY
+00	M3	00	XX	KK	KK	0L	NN	  M=9-F, Compare register XX to constant KKKK
+Restrictions:	This command is permitted in VMGM Pre and Post commands only.
+Action:	The SetTmpPML command is used to change the Parental Management Level to "L" (byte 6 lower nibble).
+If sucessful the command jumps to the line "NN" (byte 7).
+Order:	If a compare is specified, it is performed first. If the conditions are met the SetTmpPML is executed.
+Comments:	If the level is being changed to a more restrictive level, the viewer is asked to enter the password for the new level.
+Line numbers are relative to the group of commands (pre or post).
+
+Mnemonic: LinkNoLink
+Hex Code:	20	01	00	00	00	00	HH	00	  unconditional
+20	M1	00	XX	00	YY	HH	00	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	00	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkNoLink command does nothing, but can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+If "HH" is less than 4 SPRM 8 will retain its current value (and this command will truely do nothing).
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkNoLink is executed, doing nothing except possibly changing SPRM 8.
+Comments:	This command is intended to be used as a cell or button command.
+This command is also available as part of class 4, 5, and 6 commands, where it is more useful as a method of setting SPRM 8 in addition to the main purpose of the class 4, 5, and 6 commands.
+
+Mnemonic: LinkTopCell
+Hex Code:	20	01	00	00	00	00	HH	01	  unconditional
+20	M1	00	XX	00	YY	HH	01	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	01	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkTopCell command restarts the current cell, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkTopCell is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkNextCell and LinkPrevCell.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkNextCell
+Hex Code:	20	01	00	00	00	00	HH	02	  unconditional
+20	M1	00	XX	00	YY	HH	02	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	02	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkNextCell command starts the next cell in the current PGC, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkNextCell is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopCell and LinkPrevCell.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkPrevCell
+Hex Code:	20	01	00	00	00	00	HH	03	  unconditional
+20	M1	00	XX	00	YY	HH	03	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	03	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkPrevCell command starts the cell previous to the current cell, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPrevCell is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopCell and LinkNextCell.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkTopPG
+Hex Code:	20	01	00	00	00	00	HH	05	  unconditional
+20	M1	00	XX	00	YY	HH	05	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	05	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkTopPG command restarts the current program, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkTopPG is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkNextPG and LinkPrevPG.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkNextPG
+Hex Code:	20	01	00	00	00	00	HH	06	  unconditional
+20	M1	00	XX	00	YY	HH	06	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	06	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkNextPG command starts the next program in the current PGC, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkNextPG is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopPG and LinkPrevPG.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkPrevPG
+Hex Code:	20	01	00	00	00	00	HH	07	  unconditional
+20	M1	00	XX	00	YY	HH	07	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	07	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkPrevPG command starts the previous program, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPrevPG is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopPG and LinkNextPG.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkTopPGC
+Hex Code:	20	01	00	00	00	00	HH	09	  unconditional
+20	M1	00	XX	00	YY	HH	09	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	09	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkTopPGC command restarts the current PGC, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkTopPGC is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkNextPGC, LinkPrevPGC, LinkGoupPGC, and LinkTailPGC.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkNextPGC
+Hex Code:	20	01	00	00	00	00	HH	0A	  unconditional
+20	M1	00	XX	00	YY	HH	0A	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	0A	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkNextPGC command starts the PGC pointed to by the "next" link, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkNextPGC is executed.
+Comments:	Other related commands are LinkTopPGC, LinkPrevPGC, LinkGoupPGC, and LinkTailPGC.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkPrevPGC
+Hex Code:	20	01	00	00	00	00	HH	0B	  unconditional
+20	M1	00	XX	00	YY	HH	0B	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	0B	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkPrevPGC command starts the PGC pointed to by the "prev" link, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPrevPGC is executed.
+Comments:	Other related commands are LinkTopPGC, LinkNextPGC, LinkGoupPGC, and LinkTailPGC.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkGoupPGC
+Hex Code:	20	01	00	00	00	00	HH	0C	  unconditional
+20	M1	00	XX	00	YY	HH	0C	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	0C	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkGoupPGC command starts the PGC pointed to by the "goup" link, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkGoupPGC is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopPGC, LinkNextPGC, LinkPrevPGC, and LinkTailPGC.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkTailPGC
+Hex Code:	20	01	00	00	00	00	HH	0D	  unconditional
+20	M1	00	XX	00	YY	HH	0D	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	0D	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkTailPGC command skips to the end of the current PGC and executes the post-commands, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkTailPGC is executed.
+Comments:	This command is intended to be used as a cell or button command. Other related commands are LinkTopPGC, LinkNextPGC, LinkPrevPGC, and LinkGoupPGC.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: RSM
+Hex Code:	20	01	00	00	00	00	HH	10	  unconditional
+20	M1	00	XX	00	YY	HH	10	  M=1-7, Compare register XX to register YY
+20	M1	00	XX	KK	KK	HH	10	  M=9-F, Compare register XX to constant KKKK
+Action:	The RSM command resumes at the location where playback was suspended by a CallSS or MenuCall (user pressed a menu button) operation, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the RSM is executed.
+Comments:	The destination is not restricted to the current domain.
+The CallSS command can alter the resume cell number on entry to the menu.
+This command is also available as part of class 4, 5, and 6 commands.
+
+Mnemonic: LinkPGCN
+Hex Code:	20	04	00	00	00	00	NN	NN	  unconditional
+20	M4	00	XX	00	YY	NN	NN	  M=1-7, Compare register XX to register YY
+20	M4	00	XX	KK	KK	NN	NN	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkPGCN command jumps to PGC number "NNNN" (bytes 6&7) in the same domain.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPGCN is executed.
+Comments:	Restricted to the same domain (VMG, VTSM, or VTS).
+
+Mnemonic: LinkPTTN
+Hex Code:	20	05	00	00	00	00	HT	TT*	  unconditional
+20	M5	00	XX	00	YY	HT	TT*	  M=1-7, Compare register XX to register YY
+20	M5	00	XX	KK	KK	HT	TT*	  M=9-F, Compare register XX to constant KKKK
+*Bytes 6&7 as bits:
+• Byte 6 (bits 7 down to 0):
+	• Bits 7, 6, 5, 4, 3, 2 = H (6 bits total)
+	• Bits 1, 0 = T (2 bits total)
+• Byte 7 (bits 7 down to 0):
+	• Bits 7, 6, 5, 4, 3, 2, 1, 0 = T (all 8 bits)
+• Summary (combined 16-bit layout):
+	• Upper 6 bits (Byte 6, bits 7–2): H
+	• Lower 10 bits (Byte 6, bits 1–0 and Byte 7, bits 7–0): T
+
+Action:	The LinkPTTN command jumps to Part of Title (PTT, also known as chapter) "TTT" (bytes 6&7) in the current title, and can set SPRM 8 to highlight a different button by setting "H" (part of byte 6) non-zero.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPTTN is executed.
+Comments:	Restricted to the current title, not for use in menu PGCs.
+
+Mnemonic: LinkPGN
+Hex Code:	20	06	00	00	00	00	HH	PP	  unconditional
+20	M6	00	XX	00	YY	HH	PP	  M=1-7, Compare register XX to register YY
+20	M6	00	XX	KK	KK	HH	PP	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkPGN command jumps to Program "PP" (byte 7) in the current PGC, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkPGN is executed.
+Comments:	Restricted to the current PGC.
+
+Mnemonic: LinkCN
+Hex Code:	20	07	00	00	00	00	HH	NN	  unconditional
+20	M7	00	XX	00	YY	HH	NN	  M=1-7, Compare register XX to register YY
+20	M7	00	XX	KK	KK	HH	NN	  M=9-F, Compare register XX to constant KKKK
+Action:	The LinkCN command jumps to Cell "NN" (byte 7) in the current PGC, and can set SPRM 8 to highlight a different button by setting "HH" (byte 6) to 4*button.
+Order:	If a compare is specified, it is performed first. If the conditions are met the LinkCN is executed.
+Comments:	Restricted to the current PGC.
+
+Mnemonic: Exit
+Hex Code:	30	01	00	00	00	00	00	00	  unconditional
+30	M1	00	00	00	00	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The Exit command stops all playback.
+Order:	If a compare is specified, it is performed first. If the conditions are met the Exit is executed.
+Comments:
+
+Mnemonic: JumpTT
+Hex Code:	30	02	00	00	00	TT	00	00	  unconditional
+30	M2	00	00	00	TT	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The JumpTT command jumps to the entry PGC of title "TT" (byte 5) from VMG.
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpTT is executed.
+Comments:	Restricted to First PGC (FP) and the Video Manager Group menu (VMGM).
+
+Mnemonic: JumpVTS_TT
+Hex Code:	30	03	00	00	00	TT	00	00	  unconditional
+30	M3	00	00	00	TT	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The JumpVTS_TT command jumps to the entry PGC of title "TT" (byte 5) in the same title set (VTS).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpVTS_TT is executed.
+Comments:	Restricted to the same titleset (VTS).
+
+Mnemonic: JumpVTS_PTT
+Hex Code:	30	05	0N	NN	00	TT	00	00	  unconditional
+30	M5	0N	NN	00	TT	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The JumpVTS_PTT command jumps to chapter (PTT) "NNN" (bytes 2&3) of title "TT" (byte 5) in the same title set (VTS).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpVTS_PTT is executed.
+Comments:	Restricted to the same titleset (VTS).
+
+Mnemonic: JumpSS FP
+Hex Code:	30	06	00	00	00	00	00	00	  unconditional
+30	M6	00	00	00	00	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The JumpSS FP command jumps to the First Play PGC from a menu (system space).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpSS is executed.
+Comments:	Restricted to VMGM and VTSM domains.
+Related command for use from a title is CallSS FP.
+See Also Jump and Call graphic.
+
+Mnemonic: JumpSS VMGM menu
+Hex Code:	30	06	00	00	00	4K	00	00	  unconditional
+30	M6	00	00	00	4K	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	This JumpSS VMGM command jumps to VMG menu type "K" (byte 5 lower nibble) from a menu (system space).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpSS is executed.
+Comments:	Restricted to FP and VTSM domains.
+The only menu type in the VMG is type 2, "title menu", so the only legal value for byte 5 is 42.
+Related command for use from a title is CallSS VMGM menu.
+See Also Jump and Call graphic.
+
+Mnemonic: JumpSS VTSM
+Hex Code:	30	06	00	TT	SS	8K	00	00	  unconditional
+30	M6	00	TT	SS	8K	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The JumpSS VTSM command jumps to menu type "K" (byte 5 lower nibble) of titleset "SS" (byte 4) from a menu (system space), setting SPRM 5 (title number in VTS) to the value in "TT" (byte 3).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpSS is executed.
+Comments:	Restricted to FP and VMGM domains.
+Related command for use from a title is CallSS VTSM.
+See Also Jump and Call graphic.
+
+Menu types (by value of K)
+• K = 3: Root
+• K = 4: SubPicture
+• K = 5: Audio
+• K = 6: Angle
+• K = 7: Chapter (PTT)
+
+Mnemonic: JumpSS VMGM pgc
+Hex Code:	30	06	NN	NN	00	C0	00	00	  unconditional
+30	M6	NN	NN	00	C0	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	This JumpSS VMGM command jumps to VMG PGC "NNNN" (bytes 2&3) from a menu (system space).
+Order:	If a compare is specified, it is performed first. If the conditions are met the JumpSS is executed.
+Comments:	Restricted to menus (FP, VMGM, and VTSM).
+Related command for use from a title is CallSS VMGM pgc.
+See Also Jump and Call graphic.
+
+Mnemonic: CallSS FP
+Hex Code:	30	08	00	00	RR	00	00	00	  unconditional
+30	M8	00	00	RR	00	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The CallSS FP command calls the First Play PGC from a title. The RSM command will return to the point in playback where the CallSS was issued unless "RR" (byte 4) is used to specify a different resume cell.
+Order:	If a compare is specified, it is performed first. If the conditions are met the CallSS is executed.
+Comments:	Restricted to titles (VTS).
+Related command for use from a menu is JumpSS FP.
+See Also Jump and Call graphic.
+
+Mnemonic: CallSS VMGM menu
+Hex Code:	30	08	00	00	RR	4K	00	00	  unconditional
+30	M8	00	00	RR	4K	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	This CallSS VMGM command calls VMG menu type "K" (byte 5 lower nibble) from a title. The RSM command will return to the point in playback where the CallSS was issued unless "RR" (byte 4) is used to specify a different resume cell.
+Order:	If a compare is specified, it is performed first. If the conditions are met the CallSS is executed.
+Comments:	Restricted to titles (VTS).
+The only menu type in the VMG is type 2, "title menu", so the only legal value for byte 5 is 42.
+Related command for use from a menu is JumpSS VMGM menu.
+See Also Jump and Call graphic.
+
+Mnemonic: CallSS VTSM
+Hex Code:	30	08	00	00	RR	8K	00	00	  unconditional
+30	M8	00	00	RR	8K	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	The CallSS VTSM command calls menu type "K" (byte 5 lower nibble) of the current title. The RSM command will return to the point in playback where the CallSS was issued unless "RR" (byte 4) is used to specify a different resume cell.
+Order:	If a compare is specified, it is performed first. If the conditions are met the CallSS is executed.
+Comments:	Restricted to titles (VTS).
+Related command for use from a menu is JumpSS VTSM.
+See Also Jump and Call graphic.
+
+Menu types (by value of K)
+• K = 3: Root
+• K = 4: SubPicture
+• K = 5: Audio
+• K = 6: Angle
+• K = 7: Chapter (PTT)
+
+Mnemonic: CallSS VMGM pgc
+Hex Code:	30	08	NN	NN	RR	C0	00	00	  unconditional
+30	M8	NN	NN	RR	C0	XX	YY	  M=1-7, Compare register XX to register YY
+Action:	This CallSS VMGM command calls VMG PGC "NNNN" (bytes 2&3) from a title. The RSM command will return to the point in playback where the CallSS was issued unless "RR" (byte 4) is used to specify a different resume cell.
+Order:	If a compare is specified, it is performed first. If the conditions are met the CallSS is executed.
+Comments:	Restricted to titles (VTS).
+Related command for use from a menu is JumpSS VMGM pgc.
+See Also Jump and Call graphic.
+
+Mnemonic: SetSTN
+Hex Code:	41	00	00	SS	PP	NN	00	00	  unconditional, indirect
+41	M0	00	SS	PP	NN	XX	YY	  M=1-7, Compare register XX to register YY, indirect
+41	0K	00	SS	PP	NN	HH	LL	  unconditional, indirect, K=1,4-7 Set then Link
+51	00	00	SS	PP	NN	00	00	  unconditional, direct
+51	M0	00	SS	PP	NN	XX	YY	  M=1-7, Compare register XX to register YY, direct
+51	0K	00	SS	PP	NN	HH	LL	  unconditional, direct, K=1,4-7 Set then Link
+Action:	The SetSTN can change the value in any or all of three SPRMs controlling audio (SPRM 1), SubPicture (SPRM 2), and Angle (SPRM 3).
+For all forms bit 7 is set in "SS", "PP", and "NN" to indicate a new value is specified, otherwise the register remains unchanged.
+"SS" (byte 3) specifies Audio, "PP" (byte 4) specifies SubPicture, and "NN" (byte 5) specifies Angle.
+The indirect form uses the lower 7 bits of "SS", "PP", and "NN" to specify one of the general purpose registers (GPRM) for the new value.
+The direct form uses the lower 7 bits of each byte for the new value itself.
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the condition is met the SetSTN is executed.
+Comments:	Restricted to Video Titleset Manager (VTSM) and titles.
+The command can be conditional or be combined with a link command, but not both.
+See also SPRMs for information on SPRM 1, 2, and 3 values.
+Values set into SPRM 1 and 2 are track numbers, not stream numbers. See PGC_AST_CTL and PGC_SPST_CTL for the mapping of track numbers to stream numbers.
+
+Mnemonic: SetNVTMR
+Hex Code:	42	00	00	0T	PP	PP	00	00	  unconditional, indirect
+42	M0	00	0T	PP	PP	XX	YY	  M=1-7, Compare register XX to register YY, indirect
+42	0K	00	0T	PP	PP	HH	LL	  unconditional, indirect, K=1,4-7 Set then Link
+52	00	TT	TT	PP	PP	00	00	  unconditional, direct
+52	M0	TT	TT	PP	PP	XX	YY	  M=1-7, Compare register XX to register YY, direct
+52	0K	TT	TT	PP	PP	HH	LL	  unconditional, direct, K=1,4-7 Set then Link
+Restrictions:	The SetNVTMR may be used only in the title domain.
+Action:	The SetNVTMR sets the Navigation Timer, (NVTMR, SPRM 9) and destination PGC, (NV_PGCN, SPRM 10).
+NVTMR decrements by one every second until it reaches zero, at that time if NV_PGCN is non-zero a jump to PGC indicated by NV_PGCN is made.
+The indirect form sets SPRM 9 to the value in GPRM register "T" (lower nibble of byte 3) and SPRM 10 to the value "PPPP" (bytes 4&5).
+The direct form sets SPRM 9 to "TTTT" (bytes 2&3) and SPRM 10 to "PPPP" (bytes 4&5).
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the condition is met the SetNVTMR is executed.
+Comments:	The command can be conditional or be combined with a link command, but not both.
+See also SPRMs for information on SPRM 9 and 10 values.
+
+Mnemonic: SetGPRMMD
+Hex Code:	43	00	00	0S	00	RR	00	00	  unconditional, indirect
+43	M0	00	0S	00	RR	XX	YY	  M=1-7, Compare register XX to register YY, indirect
+43	0K	00	0S	00	RR	HH	LL	  unconditional, indirect, K=1,4-7 Set then Link
+53	00	SS	SS	00	RR	00	00	  unconditional, direct
+53	M0	SS	SS	00	RR	XX	YY	  M=1-7, Compare register XX to register YY, direct
+53	0K	SS	SS	00	RR	HH	LL	  unconditional, direct, K=1,4-7 Set then Link
+Action:	The SetGPRMMD sets a GPRM value and mode (counter or register).
+A register in counter mode increments once per second.
+In all forms the destination GPRM number is in the lower 4 bits of "RR" (byte 5). Bit 7 of "RR" determines the mode, 0=register mode, 1=counter mode.
+The indirect form uses the value in the GPRM register indicated by "S" (lower nibble of byte 3).
+The direct form uses "SSSS" (bytes 2&3) as the value.
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the condition is met the SetGPRMMD is executed.
+Comments:	The command can be conditional or be combined with a link command, but not both.
+The source and destination register may be the same, used for changing the mode only.
+MOV is the only allowed operator of a set command with a GPRM in counter mode as the target.
+
+Mnemonic: SetAMXMD
+Hex Code:	44	00	00	00	00	0S	00	00	  unconditional, indirect
+44	M0	00	00	00	0S	XX	YY	  M=1-7, Compare register XX to register YY, indirect
+44	0K	00	00	00	0S	HH	LL	  unconditional, indirect, K=1,4-7 Set then Link
+54	00	00	00	SS	SS	00	00	  unconditional, direct
+54	M0	00	00	SS	SS	XX	YY	  M=1-7, Compare register XX to register YY, direct
+54	0K	00	00	SS	SS	HH	LL	  unconditional, direct, K=1,4-7 Set then Link
+Action:	The SetAMXMD command sets the Karaoke audio mixing mode (SPRM 11).
+The indirect form sets SPRM 11 to the value in the GPRM register indicated by "S" (lower nibble of byte 5).
+The direct form sets SPRM 11 to "SSSS" (bytes 4&5).
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the condition is met the SetAMXMD is executed.
+Comments:	The command can be conditional or be combined with a link command, but not both.
+See also SPRMs for information on SPRM 11 values.
+
+Mnemonic: SetHL_BTNN
+Hex Code:	46	00	00	00	00	0S	00	00	  unconditional, indirect
+46	M0	00	00	00	0S	XX	YY	  M=1-7, Compare register XX to register YY, indirect
+46	0K	00	00	00	0S	HH	LL	  unconditional, indirect, K=1,4-7 Set then Link
+56	00	00	00	SS	SS	00	00	  unconditional, direct
+56	M0	00	00	SS	SS	XX	YY	  M=1-7, Compare register XX to register YY, direct
+56	0K	00	00	SS	SS	HH	LL	  unconditional, direct, K=1,4-7 Set then Link
+Action:	The SetHL_BTNN command sets the selected (highlighted) button number (SPRM 8).
+The indirect form sets SPRM 8 to the value in GPRM register "S" (byte 5 lower nibble). The value in the GPRM register should be the button number multiplied by 1024.
+The direct form sets SPRM 8 to "SSSS" (bytes 4&5).
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the condition is met the SetHL_BTNN is executed.
+Comments:	The command can be conditional or be combined with a link command, but not both.
+See also SPRMs for information on SPRM 8 values.
+
+Mnemonic: Set
+Hex Code:	6J	00	00	RR	00	SS	00	00	  unconditional, indirect set
+6J	M0	XX	RR	00	SS	00	YY	  M=1-7, Compare register XX to register YY, indirect set
+6J	M0	XX	RR	00	SS	KK	KK	  M=9-F, Compare register XX to constant KKKK, indirect set
+6J	0K	00	RR	00	SS	HH	LL	  unconditional, indirect set, K=1,4-7 Set then Link
+7J	00	00	RR	SS	SS	00	00	  unconditional, direct set
+7J	M0	XX	RR	SS	SS	00	YY	  M=1-7, Compare register XX to register YY, direct set
+7J	M0	XX	RR	SS	SS	KK	KK	  M=9-F, Compare register XX to constant KKKK, direct set
+7J	0K	00	RR	SS	SS	HH	LL	  unconditional, direct set, K=1,4-7 Set then Link
+Action:	The Set command sets the destination register "RR" (byte 3) to the result of the operation "J", listed below.
+The indirect form uses GPRM or SPRM denoted by "SS" (byte 5) as the source, as allowed by the operation.
+The direct form uses the constant "SSSS" (bytes 4&5) as the source value, if allowed by the operation.
+If "K" is 1, 4, 5, 6, or 7 the Set is followed by a link command.
+Order:	If a compare is specified, it is performed first. If the conditions are met the Set is executed.
+Comments:	While this command allows the use of separate registers and constants for set and compare, and also allows the full range of link commands, it can not combine compare and link in the same command.
+The related command SetCLnk (set and conditionally link) can combine compare and link, but shares a register in common with set and compare, and is limited to the link subset.
+Related commands CSetCLnk (conditionally set and link) and CSetLnk (conditionally set, unconditionally link) can combine compare and link, do not share registers but are limited to one constant for either set or compare, and are limited to the link subset.
+Set operation codes
+• J = 1 | Mnemonics: = / mov
+	• Operation: set destination GPRM to source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = 2 | Mnemonics: <-> / swp
+	• Operation: swap destination GPRM with source GPRM
+	• Allowed sources: GPRM only (SPRM and constant are not allowed)
+• J = 3 | Mnemonics: += / add
+	• Operation: add source value to destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 4 | Mnemonics: -= / sub
+	• Operation: subtract source value from destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 5 | Mnemonics: *= / mul
+	• Operation: multiply destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 6 | Mnemonics: /= / div
+	• Operation: divide destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 7 | Mnemonics: %= / mod
+	• Operation: set destination GPRM to destination register modulo source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 8 | Mnemonics: ?= / rnd
+	• Operation: set destination GPRM to a random value between 1 and the source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 9 | Mnemonics: &= / and
+	• Operation: and destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = A | Mnemonics: |= / or
+	• Operation: or destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = B | Mnemonics: ^= / xor
+	• Operation: xor destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+
+Mnemonic: SetCLnk
+Hex Code:	8J	MR	00	SS	00	YY	HH	LL	  M=1-7, Compare GPRM R to register YY, indirect set
+8J	MR	00	SS	KK	KK	HH	LL	  M=9-F, Compare GPRM R to constant KKKK, indirect set
+9J	MR	SS	SS	00	YY	HH	LL	  M=1-7, Compare GPRM R to register YY, direct set
+9J	MR	SS	SS	KK	KK	HH	LL	  M=9-F, Compare GPRM R to constant KKKK, direct set
+Action:	The SetCLnk command sets the destination register "R" (byte 1 lower nibble) to the result of the operation "J", listed below. A compare is then performed, and the link executed if the result of the compare is true.
+The indirect form uses GPRM or SPRM denoted by "SS" (byte 3) as the source, as allowed by the operation.
+The direct form uses the constant "SSSS" (bytes 2&3) as the source value, if allowed by the operation.
+Order:	The set operation is performed first.
+The compare is then performed, and if the conditions are met the Link is executed.
+Comments:	It is possible to make this command unconditional by setting "M" to 0 or 8, but the Set command is better suited for performing a set and link as it allows the full range of link commands.
+While this command can perform a compare and link, the set and compare share a register, and the command is limited to the link subset.
+The related command Set allows the use of separate registers for set and compare, and also allows the full range of link commands, but cannot combine compare and link in the same command.
+Related commands CSetCLnk (conditionally set and link) and CSetLnk (conditionally set, unconditionally link) can combine compare and link, do not share registers but are limited to one constant for either set or compare, and are limited to the link subset.
+
+Set operation codes
+• J = 0 | Mnemonics: none
+	• Operation: no set is performed, command becomes conditional link
+	• Allowed sources: none (GPRM, SPRM, and constant are not applicable)
+• J = 1 | Mnemonics: = / mov
+	• Operation: set destination GPRM to source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = 2 | Mnemonics: <-> / swp
+	• Operation: swap destination GPRM with source GPRM
+	• Allowed sources: GPRM only (SPRM and constant are not allowed)
+• J = 3 | Mnemonics: += / add
+	• Operation: add source value to destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 4 | Mnemonics: -= / sub
+	• Operation: subtract source value from destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 5 | Mnemonics: *= / mul
+	• Operation: multiply destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 6 | Mnemonics: /= / div
+	• Operation: divide destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 7 | Mnemonics: %= / mod
+	• Operation: set destination GPRM to destination register modulo source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 8 | Mnemonics: ?= / rnd
+	• Operation: set destination GPRM to a random value between 1 and the source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 9 | Mnemonics: &= / and
+	• Operation: and destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = A | Mnemonics: |= / or
+	• Operation: or destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = B | Mnemonics: ^= / xor
+	• Operation: xor destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+
+Optional Link Command details (NOTE: This is a shortened/variant table that differs from the default full Optional Link Command table — the K column and LinkPGCN/LinkPTTN/LinkPGN/LinkCN entries are omitted)
+• Comment (applies to all commands listed below): use byte 6 as "HH" in these detailed pages, ignore all other values.
+• Commands (by value of LL):
+	• LL = 00 -> Link Command: LinkNoLink
+	• LL = 01 -> Link Command: LinkTopCell
+	• LL = 02 -> Link Command: LinkNextCell
+	• LL = 03 -> Link Command: LinkPrevCell
+	• LL = 05 -> Link Command: LinkTopPG
+	• LL = 06 -> Link Command: LinkNextPG
+	• LL = 07 -> Link Command: LinkPrevPG
+	• LL = 09 -> Link Command: LinkTopPGC
+	• LL = 0A -> Link Command: LinkNextPGC
+	• LL = 0B -> Link Command: LinkPrevPGC
+	• LL = 0C -> Link Command: LinkGoUpPGC
+	• LL = 0D -> Link Command: LinkTailPGC
+	• LL = 10 -> Link Command: RSM
+
+Mnemonic: CSetCLnk
+Hex Code:	AJ	MR	SS	XX	00	YY	HH	LL	  M=1-7, Compare register XX to register YY, indirect set
+AJ	MR	SS	XX	KK	KK	HH	LL	  M=9-F, Compare register XX to constant KKKK, indirect set
+BJ	MR	SS	SS	XX	YY	HH	LL	  M=1-7, Compare register XX to register YY, direct set
+Action:	The CSetCLnk command performs the compare operation, if the result is true then sets the destination register "R" (byte 1 lower nibble) to the result of the operation "J", listed below, and executes the link.
+The indirect form uses GPRM or SPRM denoted by "SS" (byte 2) as the source, as allowed by the operation.
+The direct form uses the constant "SSSS" (bytes 2&3) as the source value, if allowed by the operation.
+Order:	The compare operation is performed first, if false the command exits.
+The set is performed, and then the link is executed.
+Comments:	It is possible to make this command unconditional by setting "M" to 0 or 8, but the Set command is better suited for performing a set and link as it allows the full range of link commands.
+"LL" may be set to 0, changing the command into a conditional set operation.
+While this command can perform a compare and link, it is limited to one constant for either the set or compare, and the command is limited to the link subset.
+The related command Set allows the use of separate registers for set and compare, and also allows the full range of link commands, but cannot combine compare and link in the same command.
+The related command SetCLnk allows the use of constants for both set and compare, but set and compare share a register, and is limited to the link subset.
+The related command CSetLnk (conditionally set, unconditionally link) can combine compare and link, does not share registers but is limited to one constant for either set or compare, and is limited to the link subset.
+
+Set operation codes
+• J = 0 | Mnemonics: none
+	• Operation: no set is performed, command becomes conditional link
+	• Allowed sources: none (GPRM, SPRM, and constant are not applicable)
+• J = 1 | Mnemonics: = / mov
+	• Operation: set destination GPRM to source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = 2 | Mnemonics: <-> / swp
+	• Operation: swap destination GPRM with source GPRM
+	• Allowed sources: GPRM only (SPRM and constant are not allowed)
+• J = 3 | Mnemonics: += / add
+	• Operation: add source value to destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 4 | Mnemonics: -= / sub
+	• Operation: subtract source value from destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 5 | Mnemonics: *= / mul
+	• Operation: multiply destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 6 | Mnemonics: /= / div
+	• Operation: divide destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 7 | Mnemonics: %= / mod
+	• Operation: set destination GPRM to destination register modulo source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 8 | Mnemonics: ?= / rnd
+	• Operation: set destination GPRM to a random value between 1 and the source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 9 | Mnemonics: &= / and
+	• Operation: and destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = A | Mnemonics: |= / or
+	• Operation: or destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = B | Mnemonics: ^= / xor
+	• Operation: xor destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+
+Optional Link Command details (NOTE: This is a shortened/variant table that differs from the default full Optional Link Command table — the K column and LinkPGCN/LinkPTTN/LinkPGN/LinkCN entries are omitted)
+• Comment (applies to all commands listed below): use byte 6 as "HH" in these detailed pages, ignore all other values.
+• Commands (by value of LL):
+	• LL = 00 -> Link Command: LinkNoLink
+	• LL = 01 -> Link Command: LinkTopCell
+	• LL = 02 -> Link Command: LinkNextCell
+	• LL = 03 -> Link Command: LinkPrevCell
+	• LL = 05 -> Link Command: LinkTopPG
+	• LL = 06 -> Link Command: LinkNextPG
+	• LL = 07 -> Link Command: LinkPrevPG
+	• LL = 09 -> Link Command: LinkTopPGC
+	• LL = 0A -> Link Command: LinkNextPGC
+	• LL = 0B -> Link Command: LinkPrevPGC
+	• LL = 0C -> Link Command: LinkGoUpPGC
+	• LL = 0D -> Link Command: LinkTailPGC
+	• LL = 10 -> Link Command: RSM
+
+Mnemonic: CSetLnk
+Hex Code:	CJ	MR	SS	XX	00	YY	HH	LL	  M=1-7, Compare register XX to register YY, indirect set
+CJ	MR	SS	XX	KK	KK	HH	LL	  M=9-F, Compare register XX to constant KKKK, indirect set
+DJ	MR	SS	SS	XX	YY	HH	LL	  M=1-7, Compare register XX to register YY, direct set
+Action:	The CSetLnk command performs the compare operation, if the result is true then sets the destination register "R" (byte 1 lower nibble) to the result of the operation "J", listed below. The link is performed regardless of the compare result.
+The indirect form uses GPRM or SPRM denoted by "SS" (byte 2) as the source, as allowed by the operation.
+The direct form uses the constant "SSSS" (bytes 2&3) as the source value, if allowed by the operation.
+Order:	The compare operation is performed first, if true the set operation is performed.
+The link is executed, regardless of the compare results.
+Comments:	It is possible to make this command unconditional by setting "M" to 0 or 8, but the Set command is better suited for performing a set and link as it allows the full range of link commands.
+"LL" may be set to 0, changing the command into a conditional set operation.
+While this command can perform a compare and link, it is limited to one constant for either the set or compare, and the command is limited to the link subset.
+The related command Set allows the use of separate registers for set and compare, and also allows the full range of link commands, but cannot combine compare and link in the same command.
+The related command SetCLnk allows the use of constants for both set and compare, but set and compare share a register, and is limited to the link subset.
+The related command CSetCLnk (conditionally set and link) can combine compare and link, does not share registers but is limited to one constant for either set or compare, and is limited to the link subset.
+
+Set operation codes
+• J = 1 | Mnemonics: = / mov
+	• Operation: set destination GPRM to source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = 2 | Mnemonics: <-> / swp
+	• Operation: swap destination GPRM with source GPRM
+	• Allowed sources: GPRM only (SPRM and constant are not allowed)
+• J = 3 | Mnemonics: += / add
+	• Operation: add source value to destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 4 | Mnemonics: -= / sub
+	• Operation: subtract source value from destination GPRM
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 5 | Mnemonics: *= / mul
+	• Operation: multiply destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 6 | Mnemonics: /= / div
+	• Operation: divide destination GPRM by source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 7 | Mnemonics: %= / mod
+	• Operation: set destination GPRM to destination register modulo source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 8 | Mnemonics: ?= / rnd
+	• Operation: set destination GPRM to a random value between 1 and the source value
+	• Allowed sources: GPRM, constant (SPRM is not allowed)
+• J = 9 | Mnemonics: &= / and
+	• Operation: and destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = A | Mnemonics: |= / or
+	• Operation: or destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+• J = B | Mnemonics: ^= / xor
+	• Operation: xor destination GPRM with source value
+	• Allowed sources: GPRM, SPRM, constant
+
+Optional Link Command details (NOTE: This is a shortened/variant table that differs from the default full Optional Link Command table — the K column and LinkPGCN/LinkPTTN/LinkPGN/LinkCN entries are omitted)
+• Comment (applies to all commands listed below): use byte 6 as "HH" in these detailed pages, ignore all other values.
+• Commands (by value of LL):
+	• LL = 00 -> Link Command: LinkNoLink
+	• LL = 01 -> Link Command: LinkTopCell
+	• LL = 02 -> Link Command: LinkNextCell
+	• LL = 03 -> Link Command: LinkPrevCell
+	• LL = 05 -> Link Command: LinkTopPG
+	• LL = 06 -> Link Command: LinkNextPG
+	• LL = 07 -> Link Command: LinkPrevPG
+	• LL = 09 -> Link Command: LinkTopPGC
+	• LL = 0A -> Link Command: LinkNextPGC
+	• LL = 0B -> Link Command: LinkPrevPGC
+	• LL = 0C -> Link Command: LinkGoUpPGC
+	• LL = 0D -> Link Command: LinkTailPGC
+	• LL = 10 -> Link Command: RSM

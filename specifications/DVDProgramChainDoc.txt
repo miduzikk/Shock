@@ -1,0 +1,112 @@
+Program Chain structure
+This is the usual order of tables within one PGC.
+
+PGC
+PGC header
+command table
+program map
+cell playback information
+cell position (VOBidn & CELLidn)
+
+PGC header
+
+offset=0000, label=empty, size=2: empty
+offset=0002, label=empty, size=1: number of programs
+offset=0003, label=empty, size=1: number of cells
+offset=0004, label=empty, size=4: playback time, BCD, hh:mm:ss:ff with bits 7&6 of frame (last) byte indicating frame rate; 11 = 30 fps, 10 = illegal, 01 = 25 fps, 00 = illegal
+offset=0008, label=empty, size=4: prohibited user ops
+offset=000C, label=PGC_AST_CTL, size=8*2: Audio Stream Control, each entry:
+
+b0,7: 1 = stream available
+b0,6-3: reserved
+b0,2-0: Stream number (MPEG audio) or Substream number (all others)
+b1: reserved
+
+offset=001C, label=PGC_SPST_CTL, size=32*4: Subpicture Stream Control, each entry:
+
+b0,7: 1 = stream available
+b0,6-5: reserved
+b0,4-0: Stream number for 4:3
+b1,7-5: reserved
+b1,4-0: Stream number for wide
+b2,7-5: reserved
+b2,4-0: Stream number for letterbox
+b3,7-5: reserved
+b3,4-0: Stream number for pan&scan
+
+offset=009C, label=empty, size=2: next PGCN; FP - Not allowed, VMGM & VTSM - must be in the same domain, VTST - must be in the same title.
+offset=009E, label=empty, size=2: prev PGCN; FP, VMGM, & VTSM - Not allowed, VTST - must be in the same title.
+offset=00A0, label=empty, size=2: goup PGCN; FP - Not allowed, VMGM & VTSM - must be in the same domain, VTST - must be in the same title.; If this is a menu PGC goup PGCN may be set to 0xFFFF indicating "resume".
+offset=00A2, label=empty, size=1: PG playback mode, 0=sequential, otherwise bit7 indicates random (0) or shuffle (1), and the program count-1 is in bits6-0 (minimum program count is 2)
+offset=00A3, label=empty, size=1: PGC still time, 255=infinite
+offset=00A4, label=empty, size=16*4: Color LookUp Table (CLUT) (0, Y, Cr, Cb)
+offset=00E4, label=empty, size=2: offset within PGC to commands
+offset=00E6, label=empty, size=2: offset within PGC to program map
+offset=00E8, label=empty, size=2: offset within PGC to cell playback information table
+offset=00EA, label=empty, size=2: offset within PGC to cell position information table
+
+command table
+
+offset=0000, size=2: number of pre commands
+offset=0002, size=2: number of post commands
+offset=0004, size=2: number of cell commands
+offset=0006, size=2: end address relative to command table
+offset=0008, size=pre*8: pre commands
+offset=0008+pre*8, size=post*8: post commands
+offset=0008+(pre+post)*8, size=cell*8: cell commands
+
+* The total number of pre+post+cell commands must be 128 or less
+
+program map entry (one per program, pad to word boundary with zero)
+
+offset=0000, size=1: entry cell number
+* Program and Cell numbers begin at 1.
+
+cell playback information table entry (one per cell)
+
+offset=0000, size=4: cell category:
+
+b0,7-6: cell type 00=normal, 01=first of angle block, 10=middle of angle block, 11=last of angle block
+b0,5-4: Block Type 00 = normal, 01 = angle block
+b0,3: 1 = seamless multiplex
+b0,2: 1 = interleaved
+b0,1: 1 = SCR discontinuity
+b0,0: 1 = seamless angle linked in DSI
+
+b1,7: reserved
+b1,6: 1 = VOBU still mode
+b1,5: 1 = restricted (stops trick play)
+b1,4-0: Application Cell Type, see below for karaoke meanings
+
+b2,7-0: cell still time
+b3,7-0: cell command #
+
+offset=0004, size=4: cell playback time, BCD, hh:mm:ss:ff with bits 7&6 of frame (last) byte indicating frame rate; 11 = 30 fps, 10 = illegal, 01 = 25 fps, 00 = illegal
+offset=0008, size=4: first VOBU start sector
+offset=000C, size=4: first ILVU end sector
+offset=0010, size=4: last VOBU start sector
+offset=0014, size=4: last VOBU end sector
+
+Karaoke Application Cell Types
+
+value=0, meaning: no cell type is designated
+value=1, meaning: title picture
+value=2, meaning: introduction
+value=3, meaning: song part other than a climax (bridge)
+value=4, meaning: song part of the first climax
+value=5, meaning: song part of the second climax
+value=6, meaning: song part for a male vocal
+value=7, meaning: song part for a female vocal
+value=8, meaning: song part for mixed voices
+value=9, meaning: interlude part (instrumental)
+value=10, meaning: fade-in of the interlude
+value=11, meaning: fade-out of the interlude
+value=12, meaning: first ending
+value=13, meaning: second ending
+value=14-31, meaning: not defined
+
+cell position information table entry (one per cell)
+
+offset=0000, size=2: VOB id
+offset=0002, size=1: reserved
+offset=0003, size=1: Cell id

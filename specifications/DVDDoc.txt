@@ -1,0 +1,481 @@
+---------------------------
+IFO Structure
+---------------------------
+
+VMG IFO Contents:
+
+0x0000: DVDVIDEO-VMG (header, size = 12)
+0x000C: last sector of VMG set (last sector of BUP) (size 4)
+0x001C: last sector of IFO (size 4)
+0x0020: version number (table) (size 2)
+0x0022: VMG category. byte1=prohibited region mask (size 4)
+0x0026: number of volumes (size 2)
+0x0028: volume number (size 2)
+0x002A: side ID (size 1)
+0x003E: number of title sets (size 2)
+0x0040: Provider ID (size 32)
+0x0060: VMG POS (size 8)
+0x0080: end byte address of VMGI_MAT (size 4)
+0x0084: start address (NOT SECTOR) of FP_PGC (table) (First Play ProGram Chain) (size 4)
+0x00C0: start sector of Menu VOB (size 4)
+0x00C4: sector pointer to TT_SPRT         (table) (table of titles) (size 4)
+0x00C8: sector pointer to VMGM_PGCI_UT    (table) (Menu Program Chain table) (size 4)
+0x00CC: sector pointer to VMG_PTL_MAIT    (table) (Parental Management masks) (size 4)
+0x00D0: sector pointer to VMG_VTS_ATRT    (table) (copies of VTS audio/sub-picture attributes) (size 4)
+0x00D4: sector pointer to VMG_TXTDT_MG    (table) (text data) (size 4)
+0x00D8: sector pointer to VMGM_C_ADT      (table) (menu cell address table) (size 4)
+0x00DC: sector pointer to VMGM_VOBU_ADMAP (table) (menu VOBU address map) (size 4)
+0x00E0: empty (size 4)
+0x00E4: empty (size 4)
+0x0100: video attributes (table) of VMGM_VOBS (size 2)
+0x0102: number of audio streams in VMGM_VOBS (0 or 1) (size 2)
+0x0104: audio attributes (table) of VMGM_VOBS (size 8)
+0x010C: reserved (size 56)
+0x0144: empty (size 16)
+0x0154: number of subpicture streams in VMGM_VOBS (0 or 1) (size 2)
+0x0156: subpicture attributes (table) of VMGM_VOBS (size 6)
+0x015C: reserved (size 164)
+0x0200: reserved (size 2)
+0x0202: reserved (size 2)
+0x0204: reserved (size 8*8)
+0x0244: reserved (size 16)
+0x0254: reserved (size 2)
+0x0256: reserved (size 32*6)
+0x0316: reserved (size 2)
+0x0318: reserved (size 8*24)
+0x03D8: reserved (size 40)
+
+VTS IFO Contents:
+
+0x0000: DVDVIDEO-VTS (size 12)
+0x000C: last sector of title set (last sector of BUP) (size 4)
+0x001C: last sector of IFO (size 4)
+0x0020: version number (table) (size 2)
+0x0022: VTS category: 0=unspecified, 1=Karaoke (size 4)
+0x0026 - 0x0080: empty
+0x0080: end byte address of VTS_MAT (size 4)
+0x0084: empty (size 4)
+0x00C0: start sector of Menu Vob (size 4)
+0x00C4: start sector of Title Vob (size 4)
+0x00C8: sector pointer to VTS_PTT_SRPT (table of Titles and Chapters) (size 4)
+0x00CC: sector pointer to VTS_PGCI (Title Program Chain table) (size 4)
+0x00D0: sector pointer to VTSM_PGCI_UT (Menu Program Chain table) (size 4)
+0x00D4: sector pointer to VTS_TMAPTI (table) (time map) (size 4)
+0x00D8: sector pointer to VTSM_C_ADT (menu cell address table) (size 4)
+0x00DC: sector pointer to VTSM_VOBU_ADMAP (table) (menu VOBU address map) (size 4)
+0x00E0: sector pointer to VTS_C_ADT (title set cell address table) (size 4)
+0x00E4: sector pointer to VTS_VOBU_ADMAP (title set VOBU address map) (size 4)
+0x0100: video attributes (table) of VTSM_VOBS (size 2)
+0x0102: number of audio streams in VTSM_VOBS (0 or 1) (size 2)
+0x0104: audio attributes (table named "Menu Audio Attributes") of VTSM_VOBS (size 8)
+0x010C: reserved (size 56)
+0x0144: empty (size 16)
+0x0154: number of subpicture streams in VTSM_VOBS (0 or 1) (size 2)
+0x0156: subpicture attributes (table) of VTSM_VOBS (size 6)
+0x015C: reserved (size 164)
+0x0200: video attributes (table) of VTS_VOBS (size 2)
+0x0202: number of audio streams in VTS_VOBS (size 2)
+0x0204: audio attributes (table named "Title Audio Attributes") of VTS_VOBS (size 8*8)
+0x0244: empty (size 16)
+0x0254: number of subpicture streams in VTS_VOBS (size 2)
+0x0256: subpicture attributes (table) of VTS_VOBS (size 32*6)
+0x0316: empty (size 2)
+0x0318: multichannel extension (table) (size 8*24)
+0x03D8: reserved (size 40)
+
+Tables:
+(bx = byte X, 7-0 are bits. example: b0,7-0 is byte 0, bits 7-0)
+
+Version Number:
+b0,7-0: reserved, should be 0
+b1,7-4: Major version number
+b1,3-0: Minor version number
+
+Video Attributes:
+b0,7-6: Coding mode: 0 = Mpeg-1, 1 = Mpeg-2. 2 & 3 reserved, do not use
+b0,5-4: Standard: 0 = NTSC, 1 = PAL. 2 & 3 reserved, do not use
+b0,3-2: Aspect: 0 = 4:3, 1 = not specified, 2 = reserved, 3 = 16:9. 1 & 2 should not be used
+b0,1: Automatic Pan/Scan: 1 = disallowed
+b0,0: Automatic Letterbox: 1 = disallowed
+b1,7: CC for line 21 field 1 in GOP (NTSC only)
+b1,6: CC for line 21 field 2 in GOP (NTSC only)
+b1,5-3: Resolution NTSC (PAL): 0 = 720x480 (720x576), 1 = 704x480 (704x576), 2 = 352x480 (352x576), 3 = 352x240 (352x288), 4-7 reserved, do not use.
+b1,2: Letterboxed: 0=Full Screen1=top and bottom cropped(4:3 aspect only)
+b1,1: reserved
+b1,0: Film 0=camera, 1=film (PAL only)
+
+Title Audio Attributes:
+
+b0,7-5: Coding mode: 0=AC3, 1=???, 2=Mpeg-1, 3=Mpeg-2ext 4=LPCM, 5=???, 6=DTS, 7=???
+b0,4: Multichannel extension (TABLE) present
+b0,3-2: Language type: 0 = unspecified, 1 = per bytes 2&3
+b0,1-0: Application mode: 0 = unspecified, 1 = karaoke, 2 = surround
+b1,7-6: Quantization/DRC: 0 = 16bps, 1 = 20bps, 2 = 24bps, 3 = DRC (dynamic range control)
+b1,5-4: Sample rate: 0 = 48Ksps*, 1 = 96Ksps* (Ksps = Kilo samples per second)
+b1,3: reserved
+b1,2-0: channels-1
+b2,7-0: 1st character of language code
+b3,7-0: 2nd character of language code
+b4,7-0: reserved for language code extension
+b5,7-0: code extension, 0 = unspecified, 1 = normal, 2 = for visually impaired, 3 = director's comments, 4 = alternate director's comments
+b6,7-0: reserved
+b7: Application information:
+
+If karaoke mode:
+
+b7,7: 0 (just zero)
+b7,6-4: Channel assignments: 0 = 1+1 (not valid), 1 = 1/0 (not valid), 2 = 2/0 L,R , 3 = 3/0 L,M,R , 4 = 2/1 L,R,V1 , 5 = 3/1 L,M,R,V1 , 6 = 2/2 L,R,V1,V2 , 7 = 3/2 L,M,R,V1,V2
+b7,3-2: Karaoke version
+b7,1: MC intro present
+b7,0: 0=solo, 1=duet
+
+If surround mode:
+
+b7,7-4: reserved
+b7,3: 1 = suitable for Dolby surround decoding
+b7,2-0: reserved
+
+Menu Audio Attributes:
+
+b0,7-5: Coding mode: 0=AC3, 1=???, 2=Mpeg-1, 3=Mpeg-2ext 4=LPCM, 5=???, 6=DTS, 7=???
+b0,4-0: reserved
+b1,7-6: Quantization/DRC: 0 = 16bps, 1 = 20bps, 2 = 24bps, 3 = DRC (dynamic range control)
+b1,5-4: Sample rate: 0 = 48Ksps*, 1 = 96Ksps* (Ksps = Kilo samples per second)
+b1,3: reserved
+b1,2-0: channels-1
+Bytes 2-7 are reserved.
+
+MultiChannel Extension - Karaoke mode:
+(bytes provided in HEX)
+
+b00,7-1: reserved
+b00,0: ACH0 Guide Melody exists (bool)
+b01,7-1: reserved
+b01,0: ACH1 Guide Melody exists (bool)
+b02,7-4: reserved
+b02,3: ACH2 Guide Vocal 1 exists (bool)
+b02,2: ACH2 Guide Vocal 2 exists (bool)
+b02,1: ACH2 Guide Melody 1 exists (bool)
+b02,0: ACH2 Guide Melody 2 exists (bool)
+b03,7-4: reserved
+b03,3: ACH3 Guide Vocal 1 exists
+b03,2: ACH3 Guide Vocal 2 exists
+b03,1: ACH3 Guide Melody A exists
+b03,0: ACH3 Sound Effect A exists
+b04,7-4: reserved
+b04,3: ACH4 Guide Vocal 1 exists
+b04,2: ACH4 Guide Vocal 2 exists
+b04,1: ACH4 Guide Melody B exists
+b04,0: ACH4 Sound Effect B exists
+Bytes 05-17 are empty.
+
+Title Subpicture Attributes:
+
+b0,7-5: Coding mode: 0 = 2-bit rle
+b0,4-2: reserved
+b0,1-0: Language type: 0 = unspecified, 1 = per bytes 2&3
+b1,7-0: reserved
+b2,7-0: 1st character of language code
+b3,7-0: 2nd character of language code
+b4,7-0: reserved for language code extension
+b5,7-0: code extension - see SPRM #19 for the values
+
+Menu Subpicture Attributes:
+
+b0,7-5: Coding mode: 0 = 2-bit rle
+b0,4-0: reserved
+Bytes 1-5 are reserved.
+
+VMGM_C_ADT
+VTSM_C_ADT
+VTS_C_ADT
+
+This table contains pointers to all the cells in the menu or title set:
+
+offset=0, bytes 0-1: number of VOBs
+offset=2, bytes 0-1: reserved
+offset=4, bytes 0-3: end address (last byte of last entry)
+offset=8...: 12-byte entries
+
+each entry:
+
+offset=0, size=2: VOBidn
+offset=2, size=1: CELLidn
+offset=3, size=1: empty
+offset=4, size=4: starting sector within VOB
+offset=8, size=4: ending sector within VOB
+
+VMGM_VOBU_ADMAP
+VTSM_VOBU_ADMAP
+VTS_VOBU_ADMAP
+
+This table contains pointers to all the VOBUs in the menu or title set:
+
+offset=0, bytes 0-3: end address (last byte of last entry)
+offset=4, bytes 0-3: starting sector within VOB of first VOBU
+offset=8..., bytes 0-3: possible additional entries
+
+---------------------------
+VMG Specific Tables
+---------------------------
+
+TT_SPRT:
+
+This table contains pointers to all the titles on the disk, and is indexed by VMG_TTN (title number within VMG):
+
+offset=0, bytes 0-1: number of titles
+offset=2, bytes 0-1: reserved
+offset=4, bytes 0-3: end address (last byte of last entry)
+offset=8...: 12-byte entries
+
+each entry:
+
+offset=0, size=1: title type - see below
+offset=1, size=1: number of angles
+offset=2, size=2: number of chapters (PTTs)
+offset=4, size=2: parental management mask
+offset=6, size=1: Video Title Set number, VTSN
+offset=7, size=1: title number within VTS, VTS_TTN
+offset=8, size=4: start sector for VTS, referenced to whole disk (video_ts.ifo starts at sector 00000000)
+
+breakdown of Title Type:
+
+b0,7: reserved
+b0,6: 0=one_sequential_pgc 1=not one_sequential (random, shuffle, stills, loops, or more than one pgc)
+b0,5-2: Jump/Link/Call commands 0000 None 0101 only in pre/post 1001 only in cell 1011 in button (and cell) 1111 in all places all other values are invalid
+Types (b0,5-2): cell/button (bit 5), pre/post (bit 4), button (bit 3), exist (bit 2)
+b0,1: Uop1: PTT play or search
+b0,0: Uop0: Time play or search
+
+VMGM_PGCI_UT:
+
+The VMGM_PGCI_UT contains a number of tables forming a heirarchy. Most entries are 8 bytes long.
+
+VMGM_PGCI_UT
+VMGM_LU
+VMGM_PGC
+:
+VMGM_PGC
+:
+VMGM_LU
+VMGM_PGC
+:
+VMGM_PGC
+
+(offsets provided in HEX!!!)
+
+At the top is the VMGM_PGCI_UT which lists all the Language Units.
+
+offset=0:
+bytes 0-1: number of Language Units
+bytes 2-3: reserved
+bytes 4-7: end address (last byte of last PGC in last LU) relative to VMGM_PGCI_UT
+
+offset=8:
+bytes 0-1: ISO639 language code
+byte 2: reserved for language code extension
+byte 3: Menu existence flag: 80 = title
+bytes 4-7: offset to VMGM_LU, relative to VMGM_PGCI_UT
+
+offset=10:
+bytes 0-7: possible additional entries
+
+Next, the VMGM_LU which lists all the Program Chains.
+
+offset=0:
+bytes 0-1: number of Program Chains
+bytes 2-3: reserved
+bytes 4-7: end address (last byte of last PGC in this LU) relative to VMGM_LU
+
+offset=8:
+bytes 0-3: PGC category, see below
+bytes 4-7: offset to VMGM_PGC, relative to VMGM_LU
+
+offset=10:
+bytes 0-7: possible additional entries
+
+breakdown of the PGC category
+
+b0,7: 1=entry PGC
+b0,6-4: reserved
+b0,3-0: menu type (entry only) 2 = title
+b1: empty
+b2: parental management mask
+b3: parental management mask
+
+VMG_PTL_MAIT
+This table contains 16-bit masks for each title set in each of 8 parental levels, for each country code.
+
+VMG_PTL_MAIT
+
+offset=0:
+bytes 0-1: number of countries
+bytes 2-3: number of title sets (Nts)
+bytes 4-7: end address (last byte of last PTL_MAIT)
+offset=8:
+bytes 0-1: country code
+bytes 2-3: empty
+bytes 4-5: offset to PTL_MAIT
+bytes 6-7: empty
+offset=10: possible additional entries
+
+PTL_MAIT
+
+offset=0: Nts+1 16-bit masks (VMG + all title sets) for level 8
+offset=2*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 7
+offset=4*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 6
+offset=6*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 5
+offset=8*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 4
+offset=10*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 3
+offset=12*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 2
+offset=14*(Nts+1): Nts+1 16-bit masks (VMG + all title sets) for level 1
+
+VMG_VTS_ATRT
+This table contains copies of the menu and title attributes of all title sets.
+
+VMG_VTS_ATRT
+
+offset=0:
+bytes 0-1: number of title sets
+bytes 2-3: empty
+offset=4:
+bytes 0-3: end address (last byte of last VTS_ATRT)
+offset=8:
+bytes 0-3: offset to VTS_ATRT 1
+offset=C: possible additional entries
+
+VTS_ATRT
+
+offset=0, size=4: end address (EA)
+offset=4, size=4: VTS_CAT (copy of offset 022-025 of the VTS IFO file)   0=unspecified, 1=Karaoke
+offset=8, size=EA-7: copy of VTS attributes (offset 100 and on from the VTS IFO file, usually 0x300 bytes long)
+
+---------------------------
+VTS Specific Tables
+---------------------------
+
+VTS_PTT_SRPT
+
+VTS_PTT_SRPT
+VTS_PTT
+:
+VTS_PTT
+
+VTS_PTT_SRPT
+
+offset=0:
+bytes 0-1: number of titles
+bytes 2-3: reserved
+offset=4:
+bytes 0-3: end address (last byte of last VTS_PTT)
+offset=8:
+bytes 0-3: offset to PTT for title 1
+offset=C: possible additional entries
+
+VTS_PTT
+
+offset=0:
+bytes 0-1: Program Chain (PGCN)
+bytes 2-3: Program (PGN)
+offset=4: possible additional entries
+
+VTS_PGCI
+
+VTS_PGCI
+VTS_PGC
+:
+VTS_PGC
+
+The VTS_PGCI contains a list of Program Chains (PGCs), and the PGCs themselves.
+
+offset=0:
+bytes 0-1: number of Program Chains
+bytes 2-3: reserved
+bytes 4-7: end address (last byte of last PGC) relative to VTS_PGCI
+offset=8:
+bytes 0-3: PGC category, see below
+bytes 4-7: offset to VTS_PGC, relative to VTS_PGCI
+offset=10: possible additional entries
+
+breakdown of the PGC category
+
+b0,7: 1=entry PGC
+b0,6-0: title number
+b1,7-0: empty
+b2,7-0: parental management mask
+b3,7-0: parental management mask
+
+VTSM_PGCI_UT
+
+The VTSM_PGCI_UT contains a number of tables forming a heirarchy. Most entries are 8 bytes long.
+
+VTSM_PGCI_UT
+VTSM_LU
+VTSM_PGC
+:
+VTSM_PGC
+:
+VTSM_LU
+VTSM_PGC
+:
+VTSM_PGC
+
+At the top is the VTSM_PGCI_UT which lists all the Language Units.
+
+offset=0:
+bytes 0-1: number of Language Units
+bytes 2-3: reserved
+bytes 4-7: end address (last byte of last PGC in last LU) relative to VTSM_PGCI_UT
+offset=8:
+bytes 0-1: ISO639 language code
+byte 2: reserved for language code extension
+byte 3: Menu existence flags 80 = root, 40 = sub-picture, 20 = audio, 10 = angle, 08 = PTT
+bytes 4-7: offset to VTSM_LU, relative to VTSM_PGCI_UT
+offset=10: possible additional entries
+
+Next, the VTSM_LU which lists all the Program Chains.
+offset=0:
+bytes 0-1: number of Program Chains
+bytes 2-3: reserved
+bytes 4-7: end address (last byte of last PGC in this LU) relative to VTSM_LU
+offset=8:
+bytes 0-3: PGC category, see below
+bytes 4-7: offset to VTSM_PGC, relative to VTSM_LU
+offset=10: possible additional entries
+
+breakdown of the PGC category:
+
+b0,7: 1=entry PGC
+b0,6-4: reserved
+b0,3-0: menu type (entry only) 3 = root, 4 = sub-picture, 5 = audio, 6 = angle, 7 = PTT (chapter)
+b1: empty
+b2: parental management mask
+b3: parental management mask
+
+VTS_TMAPTI
+
+This table contains time maps for each PGC.
+VTS_TMAPTI
+VTS_TMAP
+:
+VTS_TMAP
+
+VTS_TMAPTI
+
+offset=0:
+bytes 0-1: number of program chains
+bytes 2-3: empty
+offset=4:
+bytes 0-3: end address (last byte of last VTS_TMAP)
+offset=8:
+bytes 0-3: offset to VTS_TMAP 1; Note: each PGC MUST have a time map, even if it is empty
+offset=C: possible additional entries
+
+VTS_TMAP
+
+offset=0:
+byte 0: time unit (seconds)
+byte 1: empty
+bytes 2-3: number of entries in map; 0 for empty map; 2048 maximum
+offset=4: sector offset within VOBS of vobu which begins on or before the time for this entry and ends after the time for this entry; bit 31 is set if the next time entry is for a different cell
+offset=8: additional entries

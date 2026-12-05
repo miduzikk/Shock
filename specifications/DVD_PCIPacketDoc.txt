@@ -1,0 +1,193 @@
+PCI (Presentation Control Information) Packet Structure
+• Packet Header (Substream 00 = PCI)
+	• Offset: Sector 026 | Packet --- | Table ---
+	• Label: --- | Size: 4 bytes
+	• Content: 00 00 01 bf - Private Stream 2 header
+	• Offset: Sector 02a | Packet --- | Table ---
+	• Label: --- | Size: 2 bytes
+	• Content: 03 d4 - length
+	• Offset: Sector 02c | Packet --- | Table ---
+	• Label: --- | Size: 1 byte
+	• Content: 00 - substream ID, 00 = PCI
+• PCI_GI (PCI General Information)
+	• Offset: Sector 02d | Packet 000 | Table PCI_GI 00
+	• Label: nv_pck_lbn | Size: 4 bytes
+	• Content: Logical Block Number (sector) of this block
+	• Offset: Sector 031 | Packet 004 | Table PCI_GI 04
+	• Label: vobu_cat | Size: 2 bytes
+	• Content: flags, including APS (Analog Protection System)
+	• Offset: Sector 033 | Packet 006 | Table PCI_GI 06
+	• Label: --- | Size: 2 bytes
+	• Content: reserved
+	• Offset: Sector 035 | Packet 008 | Table PCI_GI 08
+	• Label: vobu_uop_ctl | Size: 4 bytes
+	• Content: bitmask for prohibited user operations
+	• Offset: Sector 039 | Packet 00c | Table PCI_GI 0c
+	• Label: vobu_s_ptm | Size: 4 bytes
+	• Content: Vobu Start Presentation Time (90KHz clk)
+	• Offset: Sector 03d | Packet 010 | Table PCI_GI 10
+	• Label: vobu_e_ptm | Size: 4 bytes
+	• Content: Vobu End Presentation Time (PTM)
+	• Offset: Sector 041 | Packet 014 | Table PCI_GI 14
+	• Label: vobu_se_e_ptm | Size: 4 bytes
+	• Content: End PTM of VOBU if Sequence_End_Code
+	• Offset: Sector 045 | Packet 018 | Table PCI_GI 18
+	• Label: c_eltm | Size: 4 bytes
+	• Content: cell elapsed time, BCD, hh:mm:ss:ff with bits 7&6 of frame (last) byte indicating frame rate (11 = 30 fps, 10 = illegal, 01 = 25 fps, 00 = illegal)
+	• Offset: Sector 049 | Packet 01c | Table PCI_GI 1c
+	• Label: vobu_isrc | Size: 32 bytes
+	• Content: International Standard Recording Code (royalty management)
+• NSML_AGLI (Non-Seamless Angle Information)
+	• Offset: Sector 069 | Packet 03c | Table NSML_AGLI 00
+	• Label: nsml_agl_c1_dsta | Size: 4 bytes
+	• Content: non-seamless angle 1 relative offset to VOBU for CURRENT ILVU
+		• the msb (bit 31) is used to denote the direction, 0 = forward, 1 = backward
+		• 00 00 00 00 indicates the angle does not exist
+		• 7f ff ff ff indicates no more video for this angle
+	• (Entries for angles 2 through 8 follow sequentially at +4 byte intervals)
+	• Offset: Sector 089 | Packet 05c | Table NSML_AGLI 20
+	• Label: nsml_agl_c9_dsta | Size: 4 bytes
+	• Content: non-seamless angle 9 relative offset to VOBU for CURRENT ILVU
+• HLI_GI (Highlight General Information)
+	• Offset: Sector 08d | Packet 060 | Table HLI_GI 00
+	• Label: hli_ss | Size: 2 bytes
+	• Content: Highlight status (lower 2 bits only):
+		• 00 = No Highlight information for this VOBU
+		• 01 = All new Highlight information for this VOBU
+		• 10 = Use Highlight information from previous VOBU
+		• 11 = Use Highlight information from previous VOBU except commands, which come from this VOBU
+	• Offset: Sector 08f | Packet 062 | Table HLI_GI 02
+	• Label: hli_s_ptm | Size: 4 bytes
+	• Content: Highlight start time
+	• Offset: Sector 093 | Packet 066 | Table HLI_GI 06
+	• Label: hli_e_ptm | Size: 4 bytes
+	• Content: Highlight end time
+	• Offset: Sector 097 | Packet 06a | Table HLI_GI 0a
+	• Label: btn_sl_e_ptm | Size: 4 bytes
+	• Content: Button selection end time (ignore user after this)
+	• Offset: Sector 09b | Packet 06e | Table HLI_GI 0e
+	• Label: btn_md | Size: 2 bytes
+	• Content: 4 nibbles which describe the grouping of the buttons, see below
+	• Offset: Sector 09d | Packet 070 | Table HLI_GI 10
+	• Label: btn_sn | Size: 1 byte
+	• Content: starting button number
+	• Offset: Sector 09e | Packet 071 | Table HLI_GI 11
+	• Label: btn_ns | Size: 1 byte
+	• Content: number of buttons
+	• Offset: Sector 09f | Packet 072 | Table HLI_GI 12
+	• Label: nsl_btn_ns | Size: 1 byte
+	• Content: number of numerically selected buttons
+	• Offset: Sector 0a0 | Packet 073 | Table HLI_GI 13
+	• Label: --- | Size: 1 byte
+	• Content: reserved
+	• Offset: Sector 0a1 | Packet 074 | Table HLI_GI 14
+	• Label: fosl_btnn | Size: 1 byte
+	• Content: force select button number
+	• Offset: Sector 0a2 | Packet 075 | Table HLI_GI 15
+	• Label: foac_btnn | Size: 1 byte
+	• Content: force action button number
+• SL_COLI (Selection Color Information)
+	• Offset: Sector 0a3 | Packet 076 | Table SL_COLI 00
+	• Label: SL_COLI_1 | Size: 8 bytes
+	• Content: selection and action color and contrast values (each button may be assigned to one of these three schemes)
+	• Offset: Sector 0ab | Packet 07e | Table SL_COLI 08
+	• Label: SL_COLI_2 | Size: 8 bytes
+	• Content: selection and action color and contrast values (scheme 2)
+	• Offset: Sector 0b3 | Packet 086 | Table SL_COLI 10
+	• Label: SL_COLI_3 | Size: 8 bytes
+	• Content: selection and action color and contrast values (scheme 3)
+• BTN_IT (Button Information Table) & RECI
+	• Offset: Sector 0bb | Packet 08e | Table BTN_IT 00
+	• Label: btn_it[1:36] | Size: 36*18 (648 bytes total)
+	• Content: color table number, position, auto action flag, adjacent buttons, and command for 36 buttons
+	• Offset: Sector 343 | Packet 316 | Table RECI 00
+	• Label: RECI | Size: ??
+	• Content: Recording Information (royalty management)
+* there are a few references to ISRC and RECI, but no details, and no examples could be found for verification.
+
+
+btn_md word (2 bytes)
+
+• Byte 0 (labels: btn_md, btngr_ns, btngr1_ty):
+	• Bit 7: reserved
+	• Bits 6–4 (3 bits): btngr_ns — number of button groups
+	• Bit 3: reserved
+	• Bits 2–0 (3 bits): btngr1_ty — button group 1 type:
+		• Bit 2: PS (Pan & Scan)
+		• Bit 1: LB (Letterbox)
+		• Bit 0: Normal
+• Byte 1 (labels: btngr2_ty, btngr3_ty):
+	• Bit 7: reserved
+	• Bits 6–4 (3 bits): btngr2_ty — button group 2 type:
+		• Bit 6: PS
+		• Bit 5: LB
+		• Bit 4: Normal
+	• Bit 3: reserved
+	• Bits 2–0 (3 bits): btngr3_ty — button group 3 type:
+		• Bit 2: PS
+		• Bit 1: LB
+		• Bit 0: Normal
+
+
+SL_COLI table (Selection Color Information, 8 bytes)
+
+• Offset 0:
+	• Bits 7–4: emphasis 2 (code=3) selection color
+	• Bits 3–0: emphasis 1 (code=2) selection color
+• Offset 1:
+	• Bits 7–4: pattern (code=1) selection color
+	• Bits 3–0: background (code=0) selection color
+• Offset 2:
+	• Bits 7–4: emphasis 2 (code=3) selection contr (contrast)
+	• Bits 3–0: emphasis 1 (code=2) selection contr (contrast)
+• Offset 3:
+	• Bits 7–4: pattern (code=1) selection contr (contrast)
+	• Bits 3–0: background (code=0) selection contr (contrast)
+• Offset 4:
+	• Bits 7–4: emphasis 2 (code=3) action color
+	• Bits 3–0: emphasis 1 (code=2) action color
+• Offset 5:
+	• Bits 7–4: pattern (code=1) action color
+	• Bits 3–0: background (code=0) action color
+• Offset 6:
+	• Bits 7–4: emphasis 2 (code=3) action contr (contrast)
+	• Bits 3–0: emphasis 1 (code=2) action contr (contrast)
+• Offset 7:
+	• Bits 7–4: pattern (code=1) action contr (contrast)
+	• Bits 3–0: background (code=0) action contr (contrast)
+
+
+BTN_IT - Button Information Table (18 bytes per button, offsets 00 to 11 hex)
+
+• Offset 00:
+	• Bits 7–6: btn_coln — button color table number (0=none)
+	• Bits 5–0: starting X position, upper 6 bits
+• Offset 01:
+	• Bits 7–4: starting X position, lower 4 bits
+	• Bits 3–2: reserved
+	• Bits 1–0: ending X position, upper 2 bits
+• Offset 02:
+	• Bits 7–0: ending X position, lower 8 bits
+• Offset 03:
+	• Bits 7–6: Auto Action flag (0=no, 1=yes) (Note: spans bits 7 and 6 in the diagram, though typically bit 7 is the flag and bit 6 is reserved)
+	• Bits 5–0: starting Y position, upper 6 bits
+• Offset 04:
+	• Bits 7–4: starting Y position, lower 4 bits
+	• Bits 3–2: reserved
+	• Bits 1–0: ending Y position, upper 2 bits
+• Offset 05:
+	• Bits 7–0: ending Y position, lower 8 bits
+• Offset 06:
+	• Bits 7–6: reserved
+	• Bits 5–0: AJBTN_POSI_UP — button number to select if "Up" is pressed
+• Offset 07:
+	• Bits 7–6: reserved
+	• Bits 5–0: AJBTN_POSI_DN — button number to select if "Down" is pressed
+• Offset 08:
+	• Bits 7–6: reserved
+	• Bits 5–0: AJBTN_POSI_LT — button number to select if "Left" is pressed
+• Offset 09:
+	• Bits 7–6: reserved
+	• Bits 5–0: AJBTN_POSI_RT — button number to select if "Right" is pressed
+• Offset 0a–11 (8 bytes):
+	• All bits: one vm command to be executed on "action" of this button

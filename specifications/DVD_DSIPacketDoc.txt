@@ -1,0 +1,236 @@
+
+DSI (Data Search Information) Packet Structure
+
+
+Packet Header (Substream 01 = DSI)
+
+• Offset: Sector 400 | Packet --- | Table ---
+	• Label: --- | Size: 4 bytes
+	• Content: 00 00 01 bf | Private Stream 2 header
+• Offset: Sector 404 | Packet --- | Table ---
+	• Label: --- | Size: 2 bytes
+	• Content: 03 fa | length
+• Offset: Sector 406 | Packet --- | Table ---
+	• Label: --- | Size: 1 byte
+	• Content: 01 | substream ID, 01=DSI
+
+DSI_GI (DSI General Information)
+
+• Offset: Sector 407 | Packet 000 | Table DSI_GI 00
+	• Label: nv_pck_scr | Size: 4 bytes
+	• Content: system clock reference
+• Offset: Sector 40b | Packet 004 | Table DSI_GI 04
+	• Label: nv_pck_lbn | Size: 4 bytes
+	• Content: Logical Block Number (sector) of this block
+• Offset: Sector 40f | Packet 008 | Table DSI_GI 08
+	• Label: vobu_ea | Size: 4 bytes
+	• Content: VOBU end address | relative offset to last sector of VOBU
+• Offset: Sector 413 | Packet 00c | Table DSI_GI 0c
+	• Label: vobu_1stref_ea | Size: 4 bytes
+	• Content: first reference frame end block, relative | used for fast playing
+• Offset: Sector 417 | Packet 010 | Table DSI_GI 10
+	• Label: vobu_2ndref_ea | Size: 4 bytes
+	• Content: second reference frame end block, relative | used for fast playing
+• Offset: Sector 41b | Packet 014 | Table DSI_GI 14
+	• Label: vobu_3rdref_ea | Size: 4 bytes
+	• Content: third reference frame end block, relative | used for fast playing
+• Offset: Sector 41f | Packet 018 | Table DSI_GI 18
+	• Label: vobu_vob_idn | Size: 2 bytes
+	• Content: VOB number
+• Offset: Sector 421 | Packet 01a | Table DSI_GI 1a
+	• Label: reserved | Size: 1 byte
+	• Content: 00
+• Offset: Sector 422 | Packet 01b | Table DSI_GI 1b
+	• Label: vobu_c_idn | Size: 1 byte
+	• Content: CELL number within VOB
+• Offset: Sector 423 | Packet 01c | Table DSI_GI 1c
+	• Label: c_eltm | Size: 4 bytes
+	• Content: cell elapsed time, BCD, hh:mm:ss:ff with bits 7&6 of frame (last) byte indicating frame rate (11 = 30 fps, 10 = illegal, 01 = 25 fps, 00 = illegal)
+
+SML_PBI (Seamless Playback Information)
+
+• Offset: Sector 427 | Packet 020 | Table SML_PBI 00
+	• Label: ilvu | Size: 2 bytes
+	• Content: Interleaved Unit flags
+• Offset: Sector 429 | Packet 022 | Table SML_PBI 02
+	• Label: ilvu_ea | Size: 4 bytes
+	• Content: ILVU end address | relative offset to the last sector within this ILVU for this angle or scene. 00 00 00 00 for PREU and non-interleaved blocks
+• Offset: Sector 42d | Packet 026 | Table SML_PBI 06
+	• Label: nxt_ilvu_sa | Size: 4 bytes
+	• Content: relative offset to the next ILVU block (not VOBU) for this angle or scene. 00 00 00 00 for PREU and non-interleaved blocks; ff ff ff ff for the last interleaved block, indicating the end of interleaving
+• Offset: Sector 431 | Packet 02a | Table SML_PBI 0a
+	• Label: nxt_ilvu_sz | Size: 2 bytes
+	• Content: size of the next ILVU block for this angle or scene. 00 00 for PREU and non-interleaved blocks; ff ff for the last interleaved block, indicating the end of interleaving
+• Offset: Sector 433 | Packet 02c | Table SML_PBI 0c
+	• Label: vob_v_s_ptm | Size: 4 bytes
+	• Content: PTM of first video frame in first GOP of VOB
+• Offset: Sector 437 | Packet 030 | Table SML_PBI 10
+	• Label: vob_v_e_ptm | Size: 4 bytes
+	• Content: PTM of last video frame in last GOP of VOB
+
+Audio Gap Stop PTMs (vob_a_stp_ptm1[0..7] and vob_a_stp_ptm2[0..7])
+
+• Stream 0:
+	• Sector 43b | Packet 034 | Table SML_PBI 14 | Label: vob_a_stp_ptm1[0] | Size: 4 bytes | PTM of first audio gap in stream 0
+	• Sector 43f | Packet 038 | Table SML_PBI 18 | Label: vob_a_stp_ptm2[0] | Size: 4 bytes | PTM of second audio gap in stream 0
+• Stream 1:
+	• Sector 443 | Packet 03c | Table SML_PBI 1c | Label: vob_a_stp_ptm1[1] | Size: 4 bytes | PTM of first audio gap in stream 1
+	• Sector 447 | Packet 040 | Table SML_PBI 20 | Label: vob_a_stp_ptm2[1] | Size: 4 bytes | PTM of second audio gap in stream 1
+• Stream 2:
+	• Sector 44b | Packet 044 | Table SML_PBI 24 | Label: vob_a_stp_ptm1[2] | Size: 4 bytes | PTM of first audio gap in stream 2
+	• Sector 44f | Packet 048 | Table SML_PBI 28 | Label: vob_a_stp_ptm2[2] | Size: 4 bytes | PTM of second audio gap in stream 2
+• Stream 3:
+	• Sector 453 | Packet 04c | Table SML_PBI 2c | Label: vob_a_stp_ptm1[3] | Size: 4 bytes | PTM of first audio gap in stream 3
+	• Sector 457 | Packet 050 | Table SML_PBI 30 | Label: vob_a_stp_ptm2[3] | Size: 4 bytes | PTM of second audio gap in stream 3
+• Stream 4:
+	• Sector 45b | Packet 054 | Table SML_PBI 34 | Label: vob_a_stp_ptm1[4] | Size: 4 bytes | PTM of first audio gap in stream 4
+	• Sector 45f | Packet 058 | Table SML_PBI 38 | Label: vob_a_stp_ptm2[4] | Size: 4 bytes | PTM of second audio gap in stream 4
+• Stream 5:
+	• Sector 463 | Packet 05c | Table SML_PBI 3c | Label: vob_a_stp_ptm1[5] | Size: 4 bytes | PTM of first audio gap in stream 5
+	• Sector 467 | Packet 060 | Table SML_PBI 40 | Label: vob_a_stp_ptm2[5] | Size: 4 bytes | PTM of second audio gap in stream 5
+• Stream 6:
+	• Sector 46b | Packet 064 | Table SML_PBI 44 | Label: vob_a_stp_ptm1[6] | Size: 4 bytes | PTM of first audio gap in stream 6
+	• Sector 46f | Packet 068 | Table SML_PBI 48 | Label: vob_a_stp_ptm2[6] | Size: 4 bytes | PTM of second audio gap in stream 6
+• Stream 7:
+	• Sector 473 | Packet 06c | Table SML_PBI 4c | Label: vob_a_stp_ptm1[7] | Size: 4 bytes | PTM of first audio gap in stream 7
+	• Sector 477 | Packet 070 | Table SML_PBI 50 | Label: vob_a_stp_ptm2[7] | Size: 4 bytes | PTM of second audio gap in stream 7
+
+Audio Gap Lengths (vob_a_gap_len1[0..7] and vob_a_gap_len2[0..7])
+
+• Stream 0:
+	• Sector 47b | Packet 074 | Table SML_PBI 54 | Label: vob_a_gap_len1[0] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 0
+	• Sector 47f | Packet 078 | Table SML_PBI 58 | Label: vob_a_gap_len2[0] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 0
+• Stream 1:
+	• Sector 473 (Note: typo in original table for 483) | Packet 07c | Table SML_PBI 5c | Label: vob_a_gap_len1[1] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 1
+	• Sector 477 (Note: typo in original table for 487) | Packet 080 | Table SML_PBI 60 | Label: vob_a_gap_len2[1] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 1
+• Stream 2:
+	• Sector 47b (Note: typo in original table for 48b) | Packet 084 | Table SML_PBI 64 | Label: vob_a_gap_len1[2] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 2
+	• Sector 47f (Note: typo in original table for 48f) | Packet 088 | Table SML_PBI 68 | Label: vob_a_gap_len2[2] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 2
+• Stream 3:
+	• Sector 473 (Note: typo in original table for 493) | Packet 08c | Table SML_PBI 6c | Label: vob_a_gap_len1[3] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 3
+	• Sector 477 (Note: typo in original table for 497) | Packet 090 | Table SML_PBI 70 | Label: vob_a_gap_len2[3] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 3
+• Stream 4:
+	• Sector 47b (Note: typo in original table for 49b) | Packet 094 | Table SML_PBI 74 | Label: vob_a_gap_len1[4] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 4
+	• Sector 47f (Note: typo in original table for 49f) | Packet 098 | Table SML_PBI 78 | Label: vob_a_gap_len2[4] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 4
+• Stream 5:
+	• Sector 473 (Note: typo in original table for 4a3) | Packet 09c | Table SML_PBI 7c | Label: vob_a_gap_len1[5] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 5
+	• Sector 477 (Note: typo in original table for 4a7) | Packet 0a0 | Table SML_PBI 80 | Label: vob_a_gap_len2[5] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 5
+• Stream 6:
+	• Sector 47b (Note: typo in original table for 4ab) | Packet 0a4 | Table SML_PBI 84 | Label: vob_a_gap_len1[6] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 6
+	• Sector 47f (Note: typo in original table for 4af) | Packet 0a8 | Table SML_PBI 88 | Label: vob_a_gap_len2[6] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 6
+• Stream 7:
+	• Sector 4b3 | Packet 0ac | Table SML_PBI 8c | Label: vob_a_gap_len1[7] | Size: 4 bytes | duration, in 90KHz clocks, of first audio gap in stream 7
+	• Sector 4b7 | Packet 0b0 | Table SML_PBI 90 | Label: vob_a_gap_len2[7] | Size: 4 bytes | duration, in 90KHz clocks, of second audio gap in stream 7
+
+SML_AGLI (Seamless Angle Information)
+
+Note on all sml_agl_cX_dsta fields: seamless angle X relative offset to NEXT ILVU; the msb (bit 31) is used to denote the direction (0=forward, 1=backward); 00 00 00 00 indicates the angle does not exist; 7f ff ff ff indicates no more video for this angle.
+• Angle 1:
+	• Sector 4bb | Packet 0b4 | Table SML_AGLI 00 | Label: sml_agl_c1_dsta | Size: 4 bytes | seamless angle 1 relative offset to NEXT ILVU
+	• Sector 4bf | Packet 0b8 | Table SML_AGLI 04 | Label: sml_agl_c1_sz | Size: 2 bytes | seamless angle 1 ILVU size in sectors
+• Angle 2:
+	• Sector 4c1 | Packet 0ba | Table SML_AGLI 06 | Label: sml_agl_c2_dsta | Size: 4 bytes | seamless angle 2 relative offset to NEXT ILVU
+	• Sector 4c5 | Packet 0be | Table SML_AGLI 0a | Label: sml_agl_c2_sz | Size: 2 bytes | seamless angle 2 ILVU size in sectors
+• Angle 3:
+	• Sector 4c7 | Packet 0c0 | Table SML_AGLI 0c | Label: sml_agl_c3_dsta | Size: 4 bytes | seamless angle 3 relative offset to NEXT ILVU
+	• Sector 4cb | Packet 0c4 | Table SML_AGLI 10 | Label: sml_agl_c3_sz | Size: 2 bytes | seamless angle 3 ILVU size in sectors
+• Angle 4:
+	• Sector 4cd | Packet 0c6 | Table SML_AGLI 12 | Label: sml_agl_c4_dsta | Size: 4 bytes | seamless angle 4 relative offset to NEXT ILVU
+	• Sector 4d1 | Packet 0ca | Table SML_AGLI 16 | Label: sml_agl_c4_sz | Size: 2 bytes | seamless angle 4 ILVU size in sectors
+• Angle 5:
+	• Sector 4d3 | Packet 0cc | Table SML_AGLI 18 | Label: sml_agl_c5_dsta | Size: 4 bytes | seamless angle 5 relative offset to NEXT ILVU
+	• Sector 4d7 | Packet 0d0 | Table SML_AGLI 1c | Label: sml_agl_c5_sz | Size: 2 bytes | seamless angle 5 ILVU size in sectors
+• Angle 6:
+	• Sector 4d9 | Packet 0d2 | Table SML_AGLI 1e | Label: sml_agl_c6_dsta | Size: 4 bytes | seamless angle 6 relative offset to NEXT ILVU
+	• Sector 4dd | Packet 0d6 | Table SML_AGLI 22 | Label: sml_agl_c6_sz | Size: 2 bytes | seamless angle 6 ILVU size in sectors
+• Angle 7:
+	• Sector 4df | Packet 0d8 | Table SML_AGLI 24 | Label: sml_agl_c7_dsta | Size: 4 bytes | seamless angle 7 relative offset to NEXT ILVU
+	• Sector 4e3 | Packet 0dc | Table SML_AGLI 28 | Label: sml_agl_c7_sz | Size: 2 bytes | seamless angle 7 ILVU size in sectors
+• Angle 8:
+	• Sector 4e5 | Packet 0de | Table SML_AGLI 2a | Label: sml_agl_c8_dsta | Size: 4 bytes | seamless angle 8 relative offset to NEXT ILVU
+	• Sector 4e9 | Packet 0e2 | Table SML_AGLI 2e | Label: sml_agl_c8_sz | Size: 2 bytes | seamless angle 8 ILVU size in sectors
+• Angle 9:
+	• Sector 4eb | Packet 0e4 | Table SML_AGLI 30 | Label: sml_agl_c9_dsta | Size: 4 bytes | seamless angle 9 relative offset to NEXT ILVU
+	• Sector 4ef | Packet 0e8 | Table SML_AGLI 34 | Label: sml_agl_c9_sz | Size: 2 bytes | seamless angle 9 ILVU size in sectors
+
+VOBU_SRI (VOBU Search Information)
+
+• Next VOBU with Video:
+	• Offset: Sector 4f1 | Packet 0ea | Table VOBU_SRI 00
+	• Label: sri_nvwv | Size: 4 bytes
+	• Content: offset to the next VOBU with video; this pointer is always forward; bit 31 is set since there is video; bf ff ff ff indicates no following VOBU contains video
+• Forward Search Pointers (sri_fwda240 down to sri_fwda1):
+	• Content & Rules (applies to all sri_fwda* entries): offset to VOBU 120, 60, 30, 10, 7.5, 7.0, 6.5, 6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.0, 0.5 seconds forward.
+		• this pointer is always forward
+		• bit 31 is set if the referenced VOBU contains video
+		• bit 30 is set to indicate one or more VOBU are present between this reference and the reference closer to the current VOBU
+		• 3f ff ff ff indicates no VOBU within the cell for this span
+		• labels refer to the nominal VOBU span, which will be correct for .5 second VOBUs only
+	• Entries:
+		• Sector 4f5 | Packet 0ee | Table VOBU_SRI 04 | Label: sri_fwda240 | Size: 4 bytes (120 sec)
+		• Sector 4f9 | Packet 0f2 | Table VOBU_SRI 08 | Label: sri_fwda120 | Size: 4 bytes (60 sec)
+		• Sector 4fd | Packet 0f6 | Table VOBU_SRI 0c | Label: sri_fwda60 | Size: 4 bytes (30 sec)
+		• Sector 501 | Packet 0fa | Table VOBU_SRI 10 | Label: sri_fwda20 | Size: 4 bytes (10 sec)
+		• Sector 505 | Packet 0fe | Table VOBU_SRI 14 | Label: sri_fwda15 | Size: 4 bytes (7.5 sec)
+		• (Entries sri_fwda14 through sri_fwda2 follow sequentially at +4 byte intervals for 7.0 down to 1.0 sec)
+		• Sector 53d | Packet 136 | Table VOBU_SRI 4c | Label: sri_fwda1 | Size: 4 bytes (0.5 sec)
+• Next VOBU:
+	• Offset: Sector 541 | Packet 13a | Table VOBU_SRI 50
+	• Label: sri_nv | Size: 4 bytes
+	• Content: offset to the next VOBU; this pointer is always forward; bit 31 is set if the next VOBU contains video; 3f ff ff ff indicates there is no VOBU following this
+• Previous VOBU:
+	• Offset: Sector 545 | Packet 13e | Table VOBU_SRI 54
+	• Label: sri_pv | Size: 4 bytes
+	• Content: offset to the previous VOBU; this pointer is always backward; bit 31 is set if the previous VOBU contains video; 3f ff ff ff indicates there is no VOBU preceeding this
+• Backward Search Pointers (sri_bwda1 up to sri_bwda240):
+	• Content & Rules (applies to all sri_bwda* entries): offset to VOBU 120, 60, 30, 10, 7.5, 7.0, 6.5, 6.0, 5.5, 5.0, 4.5, 4.0, 3.5, 3.0, 2.5, 2.0, 1.5, 1.0, 0.5 seconds preceeding.
+		• this pointer is always backward
+		• bit 31 is set if the referenced VOBU contains video
+		• bit 30 is set to indicate one or more VOBU are present between this reference and the reference closer to the current VOBU
+		• 3f ff ff ff indicates no VOBU within the cell for this span
+		• labels refer to the nominal VOBU span, which will be correct for .5 second VOBUs only
+	• Entries:
+		• Sector 549 | Packet 142 | Table VOBU_SRI 58 | Label: sri_bwda1 | Size: 4 bytes (0.5 sec)
+		• (Entries sri_bwda2 through sri_bwda14 follow sequentially at +4 byte intervals for 1.0 up to 7.0 sec)
+		• Sector 581 | Packet 17a | Table VOBU_SRI 90 | Label: sri_bwda15 | Size: 4 bytes (7.5 sec)
+		• Sector 585 | Packet 17e | Table VOBU_SRI 94 | Label: sri_bwda20 | Size: 4 bytes (10 sec)
+		• Sector 589 | Packet 182 | Table VOBU_SRI 98 | Label: sri_bwda60 | Size: 4 bytes (30 sec)
+		• Sector 58d | Packet 186 | Table VOBU_SRI 9c | Label: sri_bwda120 | Size: 4 bytes (60 sec)
+		• Sector 591 | Packet 18a | Table VOBU_SRI a0 | Label: sri_bwda240 | Size: 4 bytes (120 sec)
+• Previous VOBU with Video:
+	• Offset: Sector 595 | Packet 18e | Table VOBU_SRI a4
+	• Label: sri_pvwv | Size: 4 bytes
+	• Content: offset to the previous VOBU with video; this pointer is always backward; bit 31 is set since there is video; bf ff ff ff indicates no preceeding VOBU contains video
+
+SYNCI (Synchronous Information) & Reserved
+
+• Audio Synchronization Pointers:
+	• Offset: Sector 599 | Packet 192 | Table SYNCI 00
+	• Label: a_synca[0:7] | Size: 8*2 (16 bytes total, 8 streams × 2 bytes)
+	• Content: relative offset to 1st audio packet for this VOBU
+		• the msb (bit 15) is used to denote the direction, 0=forward, 1=backward
+		• 00 00 indicates this audio stream does not exist
+		• 3f ff indicates no more audio for this stream
+• Subpicture Synchronization Pointers:
+	• Offset: Sector 5a9 | Packet 1a2 | Table SYNCI 10
+	• Label: sp_synca[0:31] | Size: 32*4 (128 bytes total, 32 streams × 4 bytes)
+	• Content: relative offset to VOBU (NAV pack) containing subpicture data for this VOBU
+		• the msb (bit 31) is used to denote the direction, 0=forward, 1=backward
+		• note: forward references are not used for subpictures, if the direction bit == 0 the offset should be 0x7fffffff
+		• 00 00 00 00 indicates this subpicture stream does not exist
+		• 7f ff ff ff indicates the next subpicture data, if any, is contained within this or a later VOBU
+• Reserved:
+	• Offset: Sector 629 | Packet 222 | Table ---
+	• Label: reserved | Size: remaining bytes to end of sector
+
+ILVU Flag Word Bit Layout (2 bytes / 16 bits)
+• General rule: Only 4 of the bits of the ILVU flag word are used, the top 4 of the first byte (bits 15 down to 12; bits 11 down to 0 are unused/0).
+• bit 15 — PREU flag:
+	• set during the last 3 VOBU preceeding an interleaved block.
+	• note: the 3rd preceeding has the Unit_Start bit set for a value of a0 (first byte = 0xA0), the 2nd preceeding has only the PREU bit set for a value of 80 (0x80), and the 1st preceeding has the Unit_End bit set for a value of 90 (0x90).
+• bit 14 — ILVU flag:
+	• set for all VOBU in an interleaved block.
+• bit 13 — Unit_Start flag:
+	• set for the first VOBU for a given angle or scene within a ILVU, or the first VOBU in the preparation (PREU) sequence.
+• bit 12 — Unit_End flag:
+	• set for the last VOBU for a given angle or scene within a ILVU, or the last VOBU in the preparation (PREU) sequence.

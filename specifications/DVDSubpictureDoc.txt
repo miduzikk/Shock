@@ -1,0 +1,128 @@
+Sub-Pictures
+
+The typical arrangement of data in the 53220 byte buffer for sub-pictures is:
+SPUH | PXDtf | PXDbf | SP_DCSQT
+However, the only requirement is that the header (SPUH) be first, all other areas are reached by pointers.
+
+1. SPUH (Sub-Picture Unit Header)
+
+2 words (least significant byte last — big-endian):
+• Offset 0 | Name: SPDSZ (2 bytes): the size of the total sub-picture data (which may span packets).
+• Offset 2 | Name: SP_DCSQTA (2 bytes): offset within the Sub-Picture Unit to the SP_DCSQT.
+
+2. PXDtf and PXDbf (PiXel Data)
+
+These are the RLE (Run-Length Encoded) compressed pixel data for the top field (lines 1, 3, 5, etc.) and the bottom field (lines 2, 4, 6, etc.) respectively.
+Individual pixels may have one of four values, commonly referred to as:
+• 0: background
+• 1: pattern
+• 2: emphasis 1
+• 3: emphasis 2
+Each coded value indicates the number of pixels having the same code value, and can be in one of four forms, depending on the number of identical pixels (n = count bits, c = 2-bit pixel color code):
+• Range 1–3 pixels (4 bits total): format n n c c
+• Range 4–15 pixels (8 bits total): format 0 0 n n n n c c
+• Range 16–63 pixels (12 bits total): format 0 0 0 0 n n n n n n c c
+• Range 64–255 pixels (16 bits total): format 0 0 0 0 0 0 n n n n n n n n c c
+Special RLE rules:
+• One special case: encoding a count of zero using the 16-bit format (0000 0000 0000 00cc) indicates the same pixel value until the end of the line.
+• If, at the end of a line, the bit count is not a multiple of 8, four fill bits of 0 are added (byte alignment at line end).
+
+3. SP_DCSQT (Sub-Picture Display Control SeQuence Table)
+
+This area contains blocks (SP_DCSQ) of commands to the decoder. Each SP_DCSQ begins with a 2-word header:
+• Offset 0 | Name: SP_DCSQ_STM (2 bytes): delay to wait before executing these commands. The units are 90KHz clock (same as PTM) divided by 1024 (see conversion tables below).
+• Offset 2 | Name: SP_NXT_DCSQ_SA (2 bytes): offset within the Sub-Picture Unit to the next SP_DCSQ. If this is the last SP_DCSQ, it points to itself.
+
+4. SP_DCSQ Commands
+
+There are eight commands available for Sub-Pictures (plus the end-of-sequence marker 0xFF). The first SP_DCSQ should contain, as a minimum, SET_COLOR, SET_CONTR, SET_DAREA, and SET_DSPXA.
+• 0xFF — CMD_END
+	• Description: ends one SP_DCSQ (no arguments).
+• 0x00 — FSTA_DSP
+	• Description: Forced Start Display, no arguments.
+• 0x01 — STA_DSP
+	• Description: Start Display, no arguments.
+• 0x02 — STP_DSP
+	• Description: Stop Display, no arguments.
+• 0x03 — SET_COLOR (2 argument bytes)
+	• Description: provides four indices into the CLUT for the current PGC to associate with the four pixel values. One nibble per pixel value for a total of 2 bytes.
+	• Byte layout: e2 e1 (Byte 0), p b (Byte 1) — where e2 = emphasis 2, e1 = emphasis 1, p = pattern, b = background.
+• 0x04 — SET_CONTR (2 argument bytes)
+	• Description: directly provides the four contrast (alpha blend) values to associate with the four pixel values. One nibble per pixel value for a total of 2 bytes. 0x0 = transparent, 0xF = opaque.
+	• Byte layout: e2 e1 (Byte 0), p b (Byte 1).
+• 0x05 — SET_DAREA (6 argument bytes)
+	• Description: defines the display area, each pair (X and Y) of values is 3 bytes wide (12 bits per coordinate), for a total of 6 bytes, and has the nibble form: sx sx sx ex ex ex sy sy sy ey ey ey
+	• Fields:
+		• sx (12 bits) = starting X coordinate
+		• ex (12 bits) = ending X coordinate
+		• sy (12 bits) = starting Y coordinate
+		• ey (12 bits) = ending Y coordinate
+• 0x06 — SET_DSPXA (4 argument bytes)
+	• Description: defines the pixel data addresses. First a 2-byte offset to the top field data (PXDtf), followed by a 2-byte offset to the bottom field data (PXDbf), for a total of 4 bytes (offsets relative to the start of the Sub-Picture Unit).
+• 0x07 — CHG_COLCON (variable length)
+	• Description: allows for changing the COLor and CONtrast within one or more areas of the display. This command contains a series of parameters, arranged in a hierarchy.
+	• Size header: Following the command byte (0x07) is a 2-byte value for the total size of the parameter area, including the size word itself.
+	• Parameter hierarchy: The parameter sequence begins with a LN_CTLI, which defines a vertically bounded area of the display. The LN_CTLI may include from one to eight PX_CTLI parameters, which define a starting horizontal position and new color and contrast value to apply from that column on towards the right to the next PX_CTLI or the right side of the display.
+	• LN_CTLI structure (4 bytes):
+		• Nibble layout: 0 s ss n t tt (special value of 0f ff ff ff signifies the end of the parameter area; this termination code MUST be present as the last parameter).
+		• sss (12 bits) = csln, the starting (top-most) line number for this area (must be > previous LN_CTLI ttt).
+		• n (4 bits) = number_of_changes — number of PX_CTLI structures to follow (1 to 8).
+		• ttt (12 bits) = ctln, the terminating (bottom-most) line number for this area (must be >= sss).
+	• PX_CTLI structure (6 bytes): defines a starting column and new color and contrast values:
+		• Bytes 0 and 1: starting column number (must be 8 or more greater than the previous PX_CTLI).
+		• Bytes 2 and 3: new color values, as per SET_COLOR (e2 e1 p b).
+		• Bytes 4 and 5: new contrast values, as per SET_CONTR (e2 e1 p b).
+
+5. Converting Frames and Time to SP_DCSQ_STM Values
+
+The direct method of converting time to delay values is to multiply time in seconds by 90000 / 1024 and truncate the value. Rounding up will cause the display to occur one frame late.
+
+Frames Conversion Table (NTSC 30fps vs PAL/SECAM 25fps)
+
+• 1 frame -> NTSC (30fps): 2 | PAL/SECAM (25fps): 3
+• 2 frames -> NTSC (30fps): 5 | PAL/SECAM (25fps): 7
+• 3 frames -> NTSC (30fps): 8 | PAL/SECAM (25fps): 10
+• 4 frames -> NTSC (30fps): 11 | PAL/SECAM (25fps): 14
+• 5 frames -> NTSC (30fps): 14 | PAL/SECAM (25fps): 17
+• 6 frames -> NTSC (30fps): 17 | PAL/SECAM (25fps): 21
+• 7 frames -> NTSC (30fps): 20 | PAL/SECAM (25fps): 24
+• 8 frames -> NTSC (30fps): 23 | PAL/SECAM (25fps): 28
+• 9 frames -> NTSC (30fps): 26 | PAL/SECAM (25fps): 31
+• 10 frames -> NTSC (30fps): 29 | PAL/SECAM (25fps): 35
+• 11 frames -> NTSC (30fps): 32 | PAL/SECAM (25fps): 38
+• 12 frames -> NTSC (30fps): 35 | PAL/SECAM (25fps): 42
+• 13 frames -> NTSC (30fps): 38 | PAL/SECAM (25fps): 45
+• 14 frames -> NTSC (30fps): 41 | PAL/SECAM (25fps): 49
+• 15 frames -> NTSC (30fps): 43 | PAL/SECAM (25fps): 52
+• 16 frames -> NTSC (30fps): 46 | PAL/SECAM (25fps): 56
+• 17 frames -> NTSC (30fps): 49 | PAL/SECAM (25fps): 59
+• 18 frames -> NTSC (30fps): 52 | PAL/SECAM (25fps): 63
+• 19 frames -> NTSC (30fps): 55 | PAL/SECAM (25fps): 66
+• 20 frames -> NTSC (30fps): 58 | PAL/SECAM (25fps): 70
+• 21 frames -> NTSC (30fps): 61 | PAL/SECAM (25fps): 73
+• 22 frames -> NTSC (30fps): 64 | PAL/SECAM (25fps): 77
+• 23 frames -> NTSC (30fps): 67 | PAL/SECAM (25fps): 80
+• 24 frames -> NTSC (30fps): 70 | PAL/SECAM (25fps): 84
+• 25 frames -> NTSC (30fps): 73 | PAL/SECAM (25fps): (87)
+• 26 frames -> NTSC (30fps): 76 | PAL/SECAM (25fps): (91)
+• 27 frames -> NTSC (30fps): 79 | PAL/SECAM (25fps): (94)
+• 28 frames -> NTSC (30fps): 82 | PAL/SECAM (25fps): (98)
+• 29 frames -> NTSC (30fps): 84 | PAL/SECAM (25fps): (101)
+
+Seconds Conversion Table
+
+• 1 second -> value: 87
+• 2 seconds -> value: 175
+• 3 seconds -> value: 263
+• 4 seconds -> value: 351
+• 5 seconds -> value: 439
+• 6 seconds -> value: 527
+• 7 seconds -> value: 615
+• 8 seconds -> value: 703
+• 9 seconds -> value: 791
+• 10 seconds -> value: 878
+• 20 seconds -> value: 1757
+• 30 seconds -> value: 2636
+• 40 seconds -> value: 3515
+• 50 seconds -> value: 4394
+• 60 seconds -> value: 5273

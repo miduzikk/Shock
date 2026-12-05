@@ -1,0 +1,212 @@
+
+The History and Cause of the DVD Audio Delay Myth
+There is no Audio Delay!
+Unless the DVD has an authoring problem the video and audio will be perfectly in sync. So why do so many programs report a delay? Simple, they do not demultiplex the streams properly. If properly demultiplexed you should end up with the same elementary streams that were used to author the DVD and no delay unless the demultiplexing is not done on the original asset boundaries. There are two culprits.
+DVD2AVI, MPEG2DEC3, and Closed GOPs
+GOP stands for "Group Of Pictures", a basic encoding unit, and they come in two types - open and closed. More about that later. The pictures contained within a GOP come in three types. The I picture is fully contained and needs no other information to be decoded, this is why they are also known as key frames, although that is an avi term, and they really are pictures, not frames. Another type is the P picture which uses the previously decoded picture as a reference and modifies it. Both I and P pictures become reference pictures, that is the each P picture modifies the picture produced by the last I or P picture data. Then there is the B picture which references the two previous reference pictures. Note that by previous I mean in the encoded stream, the pictures will be displayed in a different order, and the two reference pictures used by a B picture will be temporaly before and after the B picture when played back.
+
+Now back to GOP types. GOPs always begin with an I picture, however it is not always the first picture displayed. In an open GOP the first B pictures can use the last reference picture of the previous GOP. They don't have to, but if they do it means making an edit at that point will break the decoding of the B pictures. These GOPs have a picture order of IBBPBB... Open GOPs can also be self contained with a picture order of IPBBPBB - here the I and first P are the reference pictures for the B pictures.
+
+A closed GOP has the picture order of IBBPBB, just like the first type of open GOP, except that the encoder has not used the previous GOP's last reference frame. The GOP can be decoded all by itself, and editing will not break the decoding.
+
+Now enters DVD2AVI and MPEG2DEC3. Not fully understanding closed GOPs the author thought that a picture order of IBBPBB required a previous GOP to decode properly. So if the first GOP was a closed GOP MPEG2DEC would discard the B pictures, acting as if they could not be decoded properly. This led to a negative delay (audio starts before video) usually of 67ms for NTSC or 80ms for PAL (2 frames).
+
+Donald Graft has corrected this problem with his own versions of DVD2AVI and MPEG2DEC3 called DGIndex and DGDecode available here.
+Demultiplexing Seamless Joints
+This problem always shows up at vobu boundaries and cell boundaries, as they are always seamless. The problem can also appear at vob boundaries if they are seamlessly multiplexed. The problem here is that audio and video have different buffer requirements in the players, with video being allowed a greater delay before presentation than audio. I know, there's that word "delay" - in any streaming digital media there is a delay for decoding information before it is presented (shown or heard). Each stream can have a different delay tailored to the needs of the encoding method. In the end the streams get synchronized again by a timestamp called "PTS" (Presentation Time Stamp). The time window for delivering data in each vobu is determined by the video data, audio and subpicture data is then added based on the requirements of each. Since audio has a shorter delay some of the audio for each vobu ends up in the next vobu.
+
+An example would probably help a lot here. Let's say we are dealing with an NTSC DVD, the authoring program has chosen the typical video delay value of 25257 clock ticks, and the audio is AC3 at 1536 bytes per frame. The clock we are referring to is the 90KHz clock used by all timestamps in mpeg. The first vobu contains 12 frames, each having a duration of 3003 clock ticks, for a total of 36036 clock ticks. So since the delivery of data will begin at time 0, the video will begin at time 25257, and end at 25257+36036 = 61293. But because of buffer constraints the audio multiplexed into this vobu, which is gold in the graphic above, will end at time 45417. The rest of the audio, colored yellow in the graphic, must be delivered later, so it is in the next vobu which begins delivery at time 36036. If we demultiplex without considering this factor we end up missing 61293-45417 = 15876 clock ticks of audio (176.4 milliseconds). OK, not such a big problem, but if we start demultiplexing at the second vobu without considering this factor we have an extra 176ms of audio at the beginning that belonged to the previous vobu, hence the program will report a delay of -176ms.
+Of course the values vary greatly, and can be especially high at seamless vob joints.
+
+Proper demultiplexing, using the PTS values and not vobu boundaries, reduces the delay to no more than the duration of one audio frame, which for AC3 is 32ms. Should this delay be fed back into an authoring program? That depends on what is being done with it. First of all, the only time a delay can be applied during authoring is at the start of a non-seamless vob. Use the delay if the audio and video are being used as a clip, otherwise ignore the delay.
+
+More articles
+
+DVD-Video info home 	Copyright © 2006 - 2026 MPUCoder, all rights reserved.
+
+
+How Chapters Work
+How precisely can I "mark" a chapter?
+The smallest addressable unit in a DVD-Video is the VOBU (Video OBject Unit). It is about 0.5 seconds of video, audio, and subpictures. The entire contents of a VOBU belongs to the same VOB and CELL, so the VOBU has just one VobID and CellID. Since one requirement is that a VOBU contain one or more complete GOP (Group Of Pictures), and that each GOP starts with an I frame, a VOBU can be jumped into without any little green blocks appearing in the first 1 or 2 frames.
+How does one VOBU get "marked" as the "chapter point"?
+I know it's a nice paradigm to think there are marks, but there are not. A chapter can begin at the beginning of a CELL only. Some programs call this a VOB, it is all the VOBUs having the same VobID and CellID. Therefore, you have to decide while authoring where the chapters will be, and then the authoring program will assign VobIDs and CellIDs to accommodate you.
+How, then, are chapters located?
+Each title has a table (VTS_PTT - Video Title Set Part-of-Title Table) that contains 2 pieces of information. This is the PGCN (ProGram Chain Number) and PGN (ProGram Number) where the chapter starts. Please note - we said the Program number, not the CELL.
+Now we move to the PGC, in it is a list of programs. Each program begins on a CELL.
+In Summary:
+Chapter (PTT) -> PGC/Program -> CELL
+Is every CELL or Program a chapter?
+NO. A chapter can encompass more than one program. Likewise, a program can encompass more than one CELL.
+A little Off Topic, but what's the advantage of that?
+Multiple angles require each angle to not only be in its own CELL, but to have a unique VobID. Yet they must be the same program, therefore multiple cells in a program.
+Having more than one program in a chapter allows the author to break up the chapter into smaller parts, possibly scenes, that can be skipped using "next" and "prev" on the DVD remote. This happens because skipping is done by program, not chapter.
+How can I move a chapter on an existing DVD?
+With much difficulty! First, the VobID/CellID of the VOBUs that you want to move to another chapter must all be changed. This mucks up the trick-play pointers, which must never point from one cell to another. And finally several tables pointing to the first VOBU of the cell must be updated.
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.
+
+
+How SubPictures Work - Part 1
+This is the first of a series of articles leading up to how menus work. But before we explain menus it is important to understand subpictures, as they are a major component of any menu.
+Part I - Size Matters
+Display modes
+DVDs have 4 display modes, they are Normal, Widescreen, Auto-Letterboxed, and Auto-Pan & Scan (Auto-P/S). A Titleset (vts) can have an aspect ratio of either 4:3 or 16:9 (sometimes called anamorphic). 4:3 is the aspect ratio of standard television sets, and neither a standard or widescreen television needs any help displaying them. These movies are always displayed in Normal mode, which does not scale or crop the movie in any way.
+
+16:9, on the other hand, can be displayed on a widescreen television properly, but needs some help on standard televisions. For widescreen televisions the Widescreen mode is used, which, like Normal mode, does not scale or crop the movie, allowing a widescreen television to show it properly.
+
+Displaying 16:9 on a 4:3 display (television) requires either shrinking the picture vertically (Auto-Letterbox) or cropping and stretching horizontally (Auto-P/S).
+So, what's this got to do with the subpictures?
+In order to allow use of the entire screen in Auto-Letterboxed, and full resolution in Auto-P/S, subpictures are NOT resized and cropped along with the movie. Because of this, there may be as many as three subpictures streams for each selection (track). One for Widescreen, another for Auto-Letterboxed, and a third for Auto-P/S. Each can be optimized for the display mode. For example, Auto-Letterboxed subpictures can utilize the black areas above and below the movie area. Auto-P/S need not worry about being cropped off on the sides as the action pans.
+Are there any pitfalls?
+Sure, especially when authoring a menu. Care must be taken to align the subpicture with the underlying picture, as there no longer is a 1:1 relationship between them for Auto-Letterboxed and Auto-P/S. The movie frame has to be properly resized before adding the subpicture layer.
+
+    Auto-Letterboxed reduces the height to 3/4, which, for NTSC, is 720x360 with 60 blank lines above and below. PAL is 720x432 with 72 blank lines above and below.
+    Auto-P/S displays a 540x480 (540x576) area of the movie stretched by 1/3 (or reclocked) to fill the display. The center of this area is encoded into the video stream. Since the area is displayed full height, the vertical offset should remain zero. The offset is given in 1/16 pixel increments, horizontal offset for 720 pixel wide frame may be from -1440 to +1440. (a centered frame has 90 pixels to either side not visible, 90 x 16 = 1440)
+
+What is the subpicture resolution?
+The size of the subpicture area, which corresponds to the full display screen in any display mode, is 720x480 for NTSC, or 720x576 for PAL. Subpictures (except menus) do not typically use the entire display area, and only that area which is used is encoded. Note, though, that subpictures are limited to 478 lines in NTSC, and 573 lines in PAL. However, the subpicture window can be placed anywhere on the 720x480 (720x576) screen.
+What about half-resolution movies?
+Movies which are 352x240 (NTSC) or 352x288 (PAL/SECAM) get resized before the subpicture is mixed into the video. The subpicture area remains 720x480 (720x576).
+Subpictures may be interlaced or half resolution
+While the display area for a subpicture is always 720x480 or 720x576, there are two pointers in the subpicture SET_DSPXA command. The first is for the top field of data, the second points to the bottom field. For an interlaced subpicture these point to separate RLE compressed data. But if space is tight the pointers can point to the same data, making for a half-resolution non-interlaced overlay.
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.
+
+
+How SubPictures Work - Part 2
+Compression and Colors
+Just a 2-bit RLE
+Before I get into where the colors come from, let's talk about how the subpicture image is compressed. The method chosen allows each pixel to be assigned one of four values. By convention the pixel values are called:
+0   background (B)
+1   pattern (P)
+2   emphasis 1 (E1)
+3   emphasis 2 (E2)
+The compression method is run length encoded (RLE), which, simply stated, means each compressed code conveys 2 pieces of information, the pixel value (code) and the number of pixels in succesion having the same value (run). RLE works well when large areas have the same value, and so is a good choice for subpictures.
+The encoding
+The compressed codes are multiples of 4 bits (called nibbles) long. In all encodings the last 2 bits (least significant) contain the pixel value. To encode from 1 to 3 pixels a single nibble is used, with the run length in the first 2 bits. 4 to 15 pixels use 2 nibbles (one byte), and the run length is in the first 6 bits. Notice 2 things, though.
+
+    The first 2 bits are 0, so the decoder knows this is not a 4-bit code.
+    The next 2 bits are not zero, so the decoder knows this is an 8-bit code.
+
+This same scheme is used for the next 2 codes lengths (12 and 16) as well, giving a simple way to determine the code length.
+Run lengths from 16 to 63 use 12 bits, and 64 to 255 use the longest code, the 16-bit code.
+Special Cases and Considerations
+
+    If all the pixels from the current position to the end of the line have the same value, it is encoded with 14 zero bits and the pixel value.
+    There is no "end of line" code, a line ends when either the width number of pixels have been encoded, or the "until end of line" code (above) is used.
+    Each line is encoded separately, there is no "wrapping". In other words, even if the pixels at the end of one line have the same value as the pixels at the start of the next line, they are encoded separately.
+    A code of 4 zeroes is used to pad out the data to the next byte if a multiple of 8 bits was not used.
+    The maximum number of coded bits per line is 1440 (180 bytes).
+    The maximun size for subpicture data (including the commands, which are covered later) is 53,220 bytes.
+
+So, where do the 4 colors get defined?
+The colors are defined in another layer of indirection. Within the commands for each subpicture are 2 commands, Set Color and Set Contr. The Set Color command specifies a 4-bit value for each of the 4 pixel values. This 4-bit value is an index into the Color LookUp Table (CLUT) with the currently executing PGC.
+This allows each subpicture to act as a template, with the PGC specifying the actual colors. This is the same method that Windows or most forums (including our own) use to apply color "themes" to page templates.
+The Set Contrast command specifies the contrast, or alpha blending, of each pixel value directly.
+But is 4 colors per subpicture the max?
+NO! Another command, Chg_ColCon (Change Color and Contrast) allows you to divide the subpicture area up into smaller areas, each with its own color and contrast values. There is no arbitrary limit on the number of areas you may define, so it is possible to use all 256 combinations of CLUT colors and contrast values in one subpicture.
+
+It is through the use of this command, coupled with the timing ability of subpictures, that wipes and fades of all kinds are performed.
+More on this command later.
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.
+
+
+How SubPictures Work - Part 3
+Command Sequences and Timing
+The SP_DCSQ
+A subpicture is not just a simple bitmap presented at its Presentation TimeStamp (PTS) for a certain duration. Instead it has a command structure comprised of eight commands. These commands are grouped into sequences called SubPicture Display Control SeQuences (SP_DCSQ) which execute after a defined interval of time. For each subpicture unit (SPU) there can be as few as one SP_DCSQ and as many as will fit in the limited (32,000 bytes) space allotted to commands.
+The delay
+The very first thing each sequence does is wait. This is how timed effects, such as scrolling, wiping, or fading in/out are realized using the same bitmap. The delay is specified in what may look like a strange unit, but when you examine it, it makes sense. The unit of time is the 90KHz clock divided by 1024. All DVD timing is determined by the master clock, which runs at 27MHz, and the 90KHz clock, which is derived from the master clock by dividing it by 300. Since 90KHz provides more precision than we need to determine a frame or field, another divisor of 1024 (210) is used to yield a granularity of approximately 87 per second. This is fine enough to specify a field in either NTSC or PAL standards (see table). Division by 2048, the next power of two, would be too coarse to specify a single field of NTSC video.
+How it gets started
+Once the delay has expired (and it may be zero, for immediate action) the commands execute. The first sequence must contain at least a SET_COLOR, SET_CONTR, SET_DAREA, and SET_DSPXA command. These define the color and contrast of the pixels, the display area, and pixel data pointers, respectively. All sequences must end with the CMD_END command, after which the next sequence, if one is defined in the current sequence's header, begins its delay.
+But what turns it on and off?
+There are three more commands to deal with just turning the subpicture on and off, these are:
+
+    FSTA_DSP This command starts a forced display. This will display the subpicture if subpictures are enabled, it will not display them under all conditions. This is used for menus, button-over-video features, and even subtitles when the speakers are using no earthly language.
+    STA_DSP This command starts the display if the stream has been selected and subpictures are enabled.
+    STP_DSP This command turns the display of this subpicture off.
+
+Scrolling
+Vertical scrolling is accomplished by changing the pixel data pointers with SET_DSPXA at timed intervals. Excess lines in the pixel data area are not a problem, once the display area limit is reached, the remaining data is ignored.
+Horizontal scrolling is trickier, and usually requires separate images for each step of the scroll. However, the SET_DSPXA command aso allows us to store more than one image per SPU, and use each as needed.
+Wipes and Fades
+These are performed by using the very versatile and complex CHG_COLCON command. This command allows you to define areas within the subpicture and assign different color and contrast values to the pixels within each area. The command has a large and variable parameter area made up of segments that describe either a vertically bounded area, or a horizontally bounded area within the current vertically bounded area. Sound difficult? It's really not, the first thing is to define a horizontal band using the LN_CTLI structure. This specifies the starting and ending line numbers, and the number of horizontally bounded areas (1 to 15) within the band. After that you define each area with the PX_CTLI structure, which specifies the starting column number (these work left-to-right, and extend to the next area or the right side of the image), and the new color and contrast values.
+As you can see, combined with timing, the areas can be slid around the screen causing the pixels to change colors for a wipe effect. Combined with timing, but not sliding around, changes in contrast values can be used to fade a subpicture in or out (or to mask and unmask the underlying video). The command can also be used statically to add more colors to a subpicture.
+Animation
+This is accomplished with different images, as many as will fit in each SPU. Despite some claims otherwise, the subpicture stream can be rendered at the full frame rate of the video. What limits subpictures is not the rendering ability of DVD players, but the bitrates and the authoring programs. Subpicture bitrate is limited to 3.36 Mbps, so the animation most likely will not be full screen. And, of course, the overall bitrate for all streams excluding DSI must not exceed 10.08 Mbps. Authoring programs, including DVDMaestro and Scenarist, are not able to pack multiple images into one SPU, making animation difficult without the aid of external programs.
+The DVD which accompanies "DVD Demystified" 2nd edition has an excellent example of subpicture animation (as well as all the other effects).
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.
+
+
+How Menus Work - Part 1
+Video, Subpictures, and Buttons
+These are the three main ingredients for any menu. We'll talk about some special features of video and subpictures that make menus possible, and then describe the buttons themselves. All of the information specific to menus is contained in the PCI packet, part of the NAV Pack.
+The Video
+Video forms the bottom visual layer, and combined with the audio determines the nature of the menu. What is most often considered a menu will have audio/video that is a loop or a still, this includes motion video that eventually freezes. It is also possible to make a menu using normal motion video that does not loop or still. This is rare in the "menu" context, but is the mechanism used for "button over video".
+The Subpicture
+The subpicture graphic is used by menus to define the four colors of the buttons. What is difficult for most beginners to understand is that the color associated with the pixel value changes according to the "state" of the button. Subpictures can be used in many creative ways to draw attention to the selected button. Some menus use rectangles around text in the video layer to indicate where the button is. Others use icons next to a button graphic (again, in the video level). And others take advantage of the alpha blending to hide and uncover buttons in the video layer.
+The color schemes and lookup tables
+The base layer of the subpicture is used for buttons in the "normal" state, and for all areas not designated as part of any button. This works like a normal subpicture, using the CLUT of the menu PGC as indexed by Set Color and Set Contr commands (this is covered in How Subpictures Work, Part 2). However, to find the "selected" or "actioned" button, the pixels take on different color/transparency values. It would be nice, but overkill, if we could define these two other color palettes individually for each button. Instead, there are three color schemes, and each button can be assigned to one of them, or no color scheme (turning of the "selected" and "action" color changes) defined in the Button Information Table.
+And now - Buttons
+As you can see from the Button Information Table there's a lot more to a button than just some color changes. The first thing we need to know is where these color changes are to take place. This is a rectangle described by Starting X, Ending X, Starting Y, and Ending Y. These areas can overlap, and combined with different color schemes for the overlapped areas, can be used very creatively.
+The next thing that the table contains is used for navigation by the cursor keys (or joystick on some players), it gives the next button above, below, to the left, and to the right of the button being described. As you can see, the player knows nothing of the geometry, and some bizarre navigation can be defined here.
+The last thing in the table is one, yes only one, command to execute if the button is actioned. Does this sound restrictive? Well, it's really not. Most commands can do more than one thing, such as go to another menu and define the button to be selected (also called highlighted) on entry.
+Auto-Action
+Normally when a button is selected, it changes color, and waits for the user to press "enter" on the remote. Setting the Auto-Action flag for a button eliminates the need to press "enter", simply selecting the button (usually by the numeric keypad) causes it to execute its command. There are other uses, such as entering a numeric password, as the command (or series of cell commands) need not cause you to leave the menu. A simple numeric entry menu would show a numeric keypad and "enter" key, each numeric button would then execute cell commands to multiply the sum (preset to zero by the pre commands) by 10 and add the value of the new key.
+Display Modes
+If you read up on subpictures, you know that 16:9 video can have up to three display modes permitted, and there can be a separate subpicture for each. To make sure the button rectangles also end up in the right place, 16:9 menus can have up to three groups of buttons. The groups are formed by dividing the 36 buttons amongst the modes. If there are two display modes, then each has 18 buttons. If there are three display modes, each has 12 buttons. Although conventionally the buttons of each display mode do the same thing, it is not a requirement. So you could make a menu with different capabilities based on the current display mode. This really makes sense if the menu is for selecting the display mode, but can be used anytime.
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.
+
+
+How Menus Work - Part 2
+Timing and Force Action
+A Menu doesn't just appear and stay on screen forever, unless you want it to. There are several controllable phases to presenting a menu. In order, these are:
+
+    Render the underlying video
+    Render the subpicture overlay
+    Enable highlighting and user interaction
+    Disable user interaction and optionally take a default action
+    End the highlighting, subpicture overlay, and video presentation.
+
+And even though we are specifically talking about menus in these two articles, all of this information applies to button-over-video.
+Render the Video
+This will happen first, and automatically. The only important thing about the audio/video is that it be long enough for the entire menu program. If need be the audio/video can be looped.
+Render the Subpicture
+Believe it or not, this can be done at the same time as the video, or later. If care is not taken, the subpicture can be rendered before the video. This is usually not desirable visually. The controlling factor is in the subpicture itself, SP_DCSQ_STM, the delay. For menus and button over video the command to render the subpicture should be FSTA_DSP, force subpicture start.
+Enable Highlighting and User Interaction
+In the PCI are several timing values that are solely for menus. The first is hli_s_ptm (packet offset 0x062), the highlight start time. This is normally zero, so that highlighting and user interaction are enabled immediately, but it can be set to a presentation time later than the video presentation time stamp (PTS) to delay showing the selected button and allowing user interaction.
+Disable User Interaction and Optionally Take a Default Action
+Two values in the PCI that affect this. First is btn_sl_e_ptm (packet offset 0x06a), button select end time, which controls when this happens. If left at zero user interaction remains active as long as the menu is displayed. This again is a presentation time, and must be later than hli_s_ptm, if specified, and the video presentation time stamp.
+The other value is foac_btnn (packet offset 0x075), force action button. If this is non-zero it specifies a button number that will get pressed for the user at button select end time. In this way you can provide a time-out, taking a default path if the user is too slow. For multiple display mode menus this is the base button number, the number used in the first set of 12 or 18 buttons.
+End Highlighting
+The value controlling this in the PCI is hli_e_ptm (packet offset 0x066), highlight end time. Normally this will be zero for a menu, allowing highlighting to continue as long as the menu is displayed. It becomes important for button-over-video to prevent the highlighting from continuing on until the next button is presented. But you could use it in a normal menu. Once again, it is a presentation time, and must be later than the other times listed above.
+End Subpicture Rendering
+Another important aspect of button-over-video, it can be used in normal menus as well. This is also controlled by the subpicture commands. The normal sequence of events is to have 2 SP_DCSQ (command sequences) in the subpicture, each with its own delay. The first controls the delayed rendering, and uses the FSTA_DSP command, the second controls how long the subpicture is displayed, and uses the STP_DSP command.
+End Audio/Video Rendering
+Of course you don't do this for button-over-video. But for normal menus the video has a certain duration, it may be a short as one frame. The duration can be extended by looping or freezing (still) at the end. The two most common forms are a still (single I frame extended by way of cell still time) or motion video that loops.
+The Navigation Timer - Another way out
+Note: This applies only to menus in the title set (VTS), not to "normal" menus in VMG or VTSM.
+The navigation timer can be used to go to another menu or video segment that is not selectable by any button. This gives you another way to take action if the user doesn't press any buttons. Using the navigation timer requires another PGC in the same title domain as the current one as a target. You cannot directly leave the domain via the navigation timer, but, of course, the target PGC can execute any legal command to jump you to another title within the same titleset or a dummy PGC in the VMG domain.
+To use the navigation timer as a time-out action place the SetNVTMR command in the pre-commands for the menu PGC. The value set into the timer is the number of seconds to wait before automatically going to the specified PGC. The timer should be cancelled if a button is pressed by setting the value to zero (the PGCn in this case doesn't matter).
+The SetNVTMR has direct and indirect (uses the value from another register) forms. In hex it looks like:
+42 00 00 rr pp pp 00 00 - SetVNTMR to register rr, PGCn pppp
+52 00 vv vv pp pp 00 00 - SetNVTMR to vvvv, PGCn pppp
+note: values (such as vvvv and pppp) in DVDs are stored with the most significant byte first (lowest byte address). This is the opposite of the byte order used by the x86 (Intel) architecture.
+The register rr may be any GPRM (0x00 - 0x0f) or SPRM (0x80 - 0x97).
+
+More articles
+
+DVD-Video info home 	Copyright © 2003 - 2026 MPUCoder, all rights reserved.

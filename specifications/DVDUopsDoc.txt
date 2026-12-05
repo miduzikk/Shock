@@ -1,0 +1,32 @@
+User Operation Flags (Uops)
+
+User operation flags appear at three different levels, there is one for the title in TT_SRPT (only Uop0 and Uop1, as bits 0 and 1 of Title Type), one for each Program Chain, and one in each VOBU in the PCI packet.
+These flags are ORed together, a set bit in any mask inhibits the associated control.
+
+format: number, controls affected, PGC (Y/N), VOBU (Y/N)
+
+0, Time play or search, Y, N
+1, PTT play or search, Y, N
+2, Title play, Y, N
+3, Stop, Y, Y
+4, GoUp, N, Y
+5, Time or PTT search, Y, Y
+6, TopPG or PrevPG search, Y, Y
+7, NextPG search, Y, Y
+8, Forward scan, Y, Y
+9, Backward scan, Y, Y
+10, Menu call - Title, Y, Y
+11, Menu call - Root, Y, Y
+12, Menu call - Subpicture, Y, Y
+13, Menu call - Audio, Y, Y
+14, Menu call - Angle, Y, Y
+15, Menu call - PTT, Y, Y
+16, Resume, Y, Y
+17, Button select or activate, Y, N
+18, Still off, Y, Y
+19, Pause on, Y, Y
+20, Audio stream change, Y, Y
+21, Subpicture stream change, Y, Y
+22, Angle change, Y, Y
+23, Karaoke audio mix change, Y, Y
+24, Video presentation mode change, Y, Y

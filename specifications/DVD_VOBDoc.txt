@@ -1,0 +1,396 @@
+DVD - MPeg differences
+DVD uses a subset of MPeg standards ISO/IEC 11172 (MPeg-1) and ISO/IEC 13818 (MPeg-2).
+
+    Restrictions
+    Streams - 1 video, up to 8 audio
+    Coding - MPeg-1 vbr/cbr, MPeg-2 MP@ML or SP@ML vbr/cbr
+    Data rate
+        MPeg-1 maximum video 1856Kbps, maximum audio 384Kbps
+        Mpeg-2 maximum video 9800Kbps, maximum audio 912Kbps
+    note: audio options other than MPeg exist, see extensions
+    Image size
+        Mpeg-1 352x240 (NTSC) or 352x288 (PAL/SECAM)
+        Mpeg-2 720x480, 704x480, 352x480 (NTSC)
+        720x576, 704x576, 352x576 (PAL/SECAM)
+    Frame rate
+        coded - 24fps progressive, 29.97fps interlaced (NTSC only), 25fps interlaced (PAL/SECAM only)
+        displayed - 29.97 (NTSC) and 25fps (PAL/SECAM)
+    Color space
+        color primaries and transfer characteristics
+        NTSC - 4 (ITU-R BT.470 M) or 6 (SMPTE 170 M)
+        PAL - 5 (ITU-R BT.470 B or G)
+        matrix coefficients (RGB to YCbCr)
+        5 (ITU-R BT.470 B or G) or 6 (SMPTE 170 M)
+    Audio sampling rate - 48KHz (MPeg audio only, other audio formats have their own rates)
+    Aspect ratio - either 4:3 or 16:9
+    GOP max
+        MPeg-1 18 frames (NTSC), 15 frames (PAL/SECAM)
+        MPeg-2 36 fields (NTSC), 30 fields (PAL/SECAM)
+    note: typical rate is .5 seconds, with one GOP per VOBU
+    note: GOP's are NOT optional
+    pack size - fixed at 2048 bytes, system stream level (one DVD sector)
+    Low delay - not permitted
+
+    Extensions
+    Private stream 1 (Audio and subpictures)
+        sub-stream 0x20 to 0x3f are subpictures
+        sub-stream 0x80 to 0x87 are AC3 audio
+        sub-stream 0x88 to 0x8f are DTS audio
+        sub-stream 0xA0 to 0xA7 are LPCM audio
+    Private stream 2 (Navigation) - see PCI packet and DSI packet
+
+MPEG-2 Pack Header (14 bytes + optional stuffing bytes)
+
+
+Bit-by-Bit Layout
+
+• Bytes 0–2 (24 bits): start code
+	• Byte 0 (bits 7–0): 0000 0000
+	• Byte 1 (bits 7–0): 0000 0000
+	• Byte 2 (bits 7–0): 0000 0001
+	• Combined value: 0x000001
+• Byte 3 (8 bits): PACK identifier
+	• Bits 7–0: 1011 1010 (0xBA)
+• Bytes 4–9 (48 bits): System Clock Reference (SCR + SCR_ext + markers)
+	• Byte 4:
+		• Bits 7–6: 01 (fixed prefix)
+		• Bits 5–3: SCR 32..30 (3 bits)
+		• Bit 2: 1 (marker bit)
+		• Bits 1–0: SCR 29..15 (upper 2 bits)
+	• Byte 5:
+		• Bits 7–0: SCR 29..15 (middle 8 bits)
+	• Byte 6:
+		• Bits 7–3: SCR 29..15 (lower 5 bits; 15 bits total across Byte 4[1:0], Byte 5[7:0], Byte 6[7:3])
+		• Bit 2: 1 (marker bit)
+		• Bits 1–0: SCR 14..00 (upper 2 bits)
+	• Byte 7:
+		• Bits 7–0: SCR 14..00 (middle 8 bits)
+	• Byte 8:
+		• Bits 7–3: SCR 14..00 (lower 5 bits; 15 bits total across Byte 6[1:0], Byte 7[7:0], Byte 8[7:3])
+		• Bit 2: 1 (marker bit)
+		• Bits 1–0: SCR_ext (upper 2 bits)
+	• Byte 9:
+		• Bits 7–1: SCR_ext (lower 7 bits; 9 bits total across Byte 8[1:0], Byte 9[7:1])
+		• Bit 0: 1 (marker bit)
+• Bytes 10–12 (24 bits): Program_Mux_Rate + markers
+	• Byte 10:
+		• Bits 7–0: Program_Mux_Rate (upper 8 bits)
+	• Byte 11:
+		• Bits 7–0: Program_Mux_Rate (middle 8 bits)
+	• Byte 12:
+		• Bits 7–2: Program_Mux_Rate (lower 6 bits; 22 bits total across Byte 10[7:0], Byte 11[7:0], Byte 12[7:2])
+		• Bit 1: 1 (marker bit)
+		• Bit 0: 1 (marker bit)
+• Byte 13 (8 bits): reserved & pack_stuffing_length
+	• Bits 7–3: reserved (5 bits)
+	• Bits 2–0: pack_stuffing_length (3 bits)
+
+Field Descriptions & Notes
+
+• PACK identifier: 0xBA
+• SCR and SCR_ext: Together are the System Clock Reference, a counter driven at 27MHz, used as a reference to synchronize streams. The clock is divided by 300 (to match the 90KHz clocks such as PTS/DTS), the quotient is SCR (33 bits), the remainder is SCR_ext (9 bits).
+• Program_Mux_Rate: This is a 22 bit integer specifying the rate at which the program stream target decoder receives the Program Stream during the pack in which it is included. The value of program_mux_rate is measured in units of 50 bytes/second. The value 0 is forbidden.
+• pack_stuffing_length: A 3 bit integer specifying the number of stuffing bytes which follow this field.
+• stuffing byte: This is a fixed 8-bit value equal to '1111 1111' (0xFF) that can be inserted by the encoder, for example to meet the requirements of the channel. It is discarded by the decoder.
+
+MPEG-1 Pack Header (12 bytes — Reference Only)
+
+Note: The MPEG-1 Pack header is shown for reference only, it is NOT used in DVD-Video.
+
+Bit-by-Bit Layout
+
+• Bytes 0–2 (24 bits): start code
+	• Byte 0 (bits 7–0): 0000 0000
+	• Byte 1 (bits 7–0): 0000 0000
+	• Byte 2 (bits 7–0): 0000 0001
+	• Combined value: 0x000001
+• Byte 3 (8 bits): PACK identifier
+	• Bits 7–0: 1011 1010 (0xBA)
+• Bytes 4–8 (40 bits): System Clock Reference (SCR + markers)
+	• Byte 4:
+		• Bits 7–4: 0010 (fixed prefix)
+		• Bits 3–1: SCR 32..30 (3 bits)
+		• Bit 0: 1 (marker bit)
+	• Byte 5:
+		• Bits 7–0: SCR 29..15 (upper 8 bits)
+	• Byte 6:
+		• Bits 7–1: SCR 29..15 (lower 7 bits; 15 bits total across Byte 5[7:0], Byte 6[7:1])
+		• Bit 0: 1 (marker bit)
+	• Byte 7:
+		• Bits 7–0: SCR 14..00 (upper 8 bits)
+	• Byte 8:
+		• Bits 7–1: SCR 14..00 (lower 7 bits; 15 bits total across Byte 7[7:0], Byte 8[7:1])
+		• Bit 0: 1 (marker bit)
+• Bytes 9–11 (24 bits): Program_Mux_Rate + markers
+	• Byte 9:
+		• Bit 7: 1 (marker bit)
+		• Bits 6–0: Program_Mux_Rate (upper 7 bits)
+	• Byte 10:
+		• Bits 7–0: Program_Mux_Rate (middle 8 bits)
+	• Byte 11:
+		• Bits 7–1: Program_Mux_Rate (lower 7 bits; 22 bits total across Byte 9[6:0], Byte 10[7:0], Byte 11[7:1])
+		• Bit 0: 1 (marker bit)
+
+
+Program Stream System Header
+
+The Program Stream System Header contains a 12 byte fixed portion followed by any number of 3-byte stream_bound entries.
+
+1. The fixed portion (12 bytes)
+
+
+Bit-by-Bit Layout
+
+• Bytes 0–3 (32 bits): Start code (00 00 01 BB)
+	• Byte 0 (bits 7–0): 0000 0000
+	• Byte 1 (bits 7–0): 0000 0000
+	• Byte 2 (bits 7–0): 0000 0001
+	• Byte 3 (bits 7–0): 1011 1011 (0xBB)
+	• Combined value: 00 00 01 BB
+• Bytes 4–5 (16 bits): header length
+	• Byte 4 (bits 7–0) and Byte 5 (bits 7–0): header length (specifies the number of bytes following this field).
+• Bytes 6–8 (24 bits): rate_bound + markers
+	• Byte 6:
+		• Bit 7: 1 (marker bit)
+		• Bits 6–0: rate_bound (upper 7 bits)
+	• Byte 7:
+		• Bits 7–0: rate_bound (middle 8 bits)
+	• Byte 8:
+		• Bits 7–1: rate_bound (lower 7 bits; 22 bits total across Byte 6[6:0], Byte 7[7:0], Byte 8[7:1])
+		• Bit 0: 1 (marker bit)
+• Byte 9 (8 bits):
+	• Bits 7–2: audio_bound (6 bits)
+	• Bit 1: fixed_flag (1 bit)
+	• Bit 0: CSPS_flag (1 bit)
+• Byte 10 (8 bits):
+	• Bit 7: system_audio_lock_flag (1 bit)
+	• Bit 6: system_video_lock_flag (1 bit)
+	• Bit 5: 1 (marker bit)
+	• Bits 4–0: video_bound (5 bits)
+• Byte 11 (8 bits):
+	• Bit 7: packet_rate_restriction_flag (1 bit)
+	• Bits 6–0: reserved_byte (7 bits)
+
+Field Descriptions & DVD-Video Values
+
+• rate_bound:
+	• 22-bit unsigned integer. Must be greater than or equal to (>=) the maximum value of the program_mux_rate coded in any pack of the program stream.
+	• For DVD-Video this value should be 25200 decimal.
+• audio_bound:
+	• 6-bit unsigned integer, ranging from 0 to 32 inclusive. Must be greater than or equal to (>=) the maximum number of audio streams in the program stream.
+	• ISO 13818-1 states this should be the MPEG audio streams, but DVD-Video counts all audio streams.
+	• For DVD-Video this should be the number of audio streams of any type, from 0 to 8 inclusive.
+• fixed_flag:
+	• 1-bit boolean. If TRUE (1) the program stream is multiplexed at a fixed bitrate.
+	• For DVD-Video this flag should be FALSE (0).
+• CSPS_flag:
+	• 1-bit boolean. If TRUE (1) the program stream meets the requirements of a "Constrained System parameter Program Stream".
+	• For DVD-Video this flag must be FALSE (0).
+• system_audio_lock_flag:
+	• 1-bit boolean. TRUE (1) indicates that there is a specified constant rational relationship between the audio sampling rate and the system_clock_frequency (27MHz).
+	• For DVD-Video this flag should be TRUE (1).
+• system_video_lock_flag:
+	• 1-bit boolean. TRUE (1) indicates that there is a specified constant rational relationship between the video picture rate and the system_clock_frequency (27MHz).
+	• For DVD-Video this flag should be TRUE (1).
+	• The PAL/SECAM ratio is 1080000 system clocks (3600 90KHz clocks) per displayed picture.
+	• The NTSC ratio is 900900 system clocks (3003 90KHz clocks) per displayed picture. This rate differs slightly from the nominal rate for NTSC, but is fixed, and consistent with ITU-601.
+• video_bound:
+	• 5-bit unsigned integer, ranging from 0 to 16 inclusive. Must be greater than or equal to (>=) the maximum number of video streams in the program stream.
+	• For DVD-Video this value will always be 1.
+• packet_rate_restriction_flag:
+	• 1-bit boolean. If CSPS_flag is TRUE (1) this specifies which restraint is applicable to the packet rate, otherwise the flag has no meaning.
+	• For DVD-Video this flag must be FALSE (0).
+• reserved_byte:
+	• 7-bit reserved. Should always equal 111 1111.
+
+2. Stream_bound entries (3 bytes each)
+
+These follow immediately after the header. By definition the processing of the Program Stream System Header will continue so long as the most significant bit of the next available byte is set, regardless of the header length.
+
+Bit-by-Bit Layout (per 3-byte entry)
+
+• Byte 0 (8 bits): stream_id
+	• Bits 7–0: stream_id (MSB bit 7 is always 1 for valid entries).
+• Byte 1 (8 bits):
+	• Bit 7: 1 (marker bit)
+	• Bit 6: 1 (marker bit)
+	• Bit 5: P-STD_buffer_bound_scale (1 bit)
+	• Bits 4–0: P-STD_buffer_size_bound (upper 5 bits)
+• Byte 2 (8 bits):
+	• Bits 7–0: P-STD_buffer_size_bound (lower 8 bits; 13 bits total across Byte 1[4:0], Byte 2[7:0])
+
+Field Descriptions
+
+• stream_id:
+	• 8-bit unsigned integer. Indicates to which stream the following buffer bound applies.
+	• 1011 1000 (0xB8) indicates all audio streams.
+	• 1011 1001 (0xB9) indicates all video streams.
+	• Any other value must be greater than or equal to 1011 1100 (0xBC) and refers to the stream as defined for PES stream ID.
+• P-STD_buffer_bound_scale:
+	• 1-bit boolean. False (0) indicates the multiplier is 128, TRUE (1) indicates the multiplier is 1024.
+	• Must be 0 for audio streams, 1 for video streams. May be 0 or 1 for other types.
+• P-STD_buffer_size_bound:
+	• 13-bit unsigned integer. When multiplied by either 128 or 1024, as indicated by P-STD_buffer_bound_scale, defines a value that is greater than or equal to the maximum P-STD buffer size for all packets of the designated stream in the entire program stream.
+
+DVD-Video Specific Requirements
+
+• Note: While the System header is flexible, for DVD-Video the length and content are fixed. There must be 4 stream_bound entries:
+	1. 1011 1001 (0xB9) video, maximum P-STD for stream 0xE0. (P-STD_buffer_bound_scale = 1)
+	2. 1011 1000 (0xB8) audio, maximum P-STD for any MPEG audio (0xC0 to 0xC7) streams. If there are none set to 4096 (32x128). (P-STD_buffer_bound_scale = 0)
+	3. 1011 1101 (0xBD) private stream 1 (audio other than MPEG and subpictures). (P-STD_buffer_bound_scale = 1)
+	4. 1011 1111 (0xBF) private stream 2, NAV packs, set to 2x1024.
+• Resulting Length: This means that the header length field will contain 18 (6 fixed data bytes plus 12 bytes of stream_bound data).
+
+
+Packetized Elementary Stream (PES) Headers
+
+Depending on the Stream ID, a Packetized Elementary Stream (PES) header may contain various components.
+
+1. The Header (Fixed 6-byte base)
+
+
+Bit-by-Bit Layout
+
+• Bytes 0–2 (24 bits): Start code
+	• Byte 0 (bits 7–0): 0000 0000
+	• Byte 1 (bits 7–0): 0000 0000
+	• Byte 2 (bits 7–0): 0000 0001
+	• Combined value: 0x000001
+• Byte 3 (8 bits): Stream ID
+• Bytes 4–5 (16 bits): PES packet length
+
+2. Stream IDs which pertain to DVD
+
+• Stream ID: 1011 1101 (0xBD)
+	• Stream type: Private stream 1 (non MPEG audio, subpictures)
+	• Extension present?: Yes
+• Stream ID: 1011 1110 (0xBE)
+	• Stream type: Padding stream
+	• Extension present?: No
+• Stream ID: 1011 1111 (0xBF)
+	• Stream type: Private stream 2 (navigation data)
+	• Extension present?: No
+• Stream ID: 110x xxxx (0xC0 - 0xDF)
+	• Stream type: MPEG-1 or MPEG-2 audio stream number x xxxx (note: DVD allows only 8 audio streams)
+	• Extension present?: Yes
+• Stream ID: 1110 xxxx (0xE0 - 0xEF)
+	• Stream type: MPEG-1 or MPEG-2 video stream number xxxx (note: DVD allows only 1 video stream)
+	• Extension present?: Yes
+
+3. The MPEG-2 Extension (Basic Extension — 3 bytes)
+
+(Note: The MPEG-1 extension is not used by DVD.)
+
+Bit-by-Bit Layout (Bytes 6–8)
+
+• Byte 6 (8 bits):
+	• Bits 7–6: 10 (fixed marker prefix)
+	• Bits 5–4: PES scrambling control (2 bits)
+	• Bit 3: PES priority (1 bit)
+	• Bit 2: data alignment indicator (1 bit)
+	• Bit 1: copyright (1 bit)
+	• Bit 0: original or copy (1 bit)
+• Byte 7 (8 bits):
+	• Bits 7–6: PTS DTS flags (2 bits)
+	• Bit 5: ESCR flag (1 bit)
+	• Bit 4: ES rate flag (1 bit)
+	• Bit 3: DSM trick mode flag (1 bit)
+	• Bit 2: additional copy info flag (1 bit)
+	• Bit 1: PES CRC flag (1 bit)
+	• Bit 0: PES extension flag (1 bit)
+• Byte 8 (8 bits):
+	• Bits 7–0: PES header data length (8 bits)
+
+Field Descriptions of the Basic Extension
+
+• PES scrambling control: 00 = not scrambled, others are user defined.
+• PES priority: provides 2 priority levels, 0 and 1.
+• data alignment indicator: if set to 1 indicates that the PES packet header is immediately followed by the video start code or audio syncword.
+• copyright: 1 = packet contains copyrighted material.
+• original or copy: 1 = original, 0 = copy.
+
+4. Optional Header Data Fields (Appended based on Byte 7 flags)
+
+
+A. PTS DTS flags (Byte 7, bits 7–6)
+
+Presentation Time Stamp / Decode Time Stamp (00 = no PTS or DTS data present, 01 is forbidden). Presentation and decoder time stamps use the 90KHz clock (SCR / 300).
+• If PTS DTS flags == 10 (5 bytes appended — PTS only):
+	• Byte +0: Bits 7–4 = 0010, Bits 3–1 = PTS 32..30, Bit 0 = 1 (marker)
+	• Byte +1: Bits 7–0 = PTS 29..15 (upper 8 bits)
+	• Byte +2: Bits 7–1 = PTS 29..15 (lower 7 bits), Bit 0 = 1 (marker)
+	• Byte +3: Bits 7–0 = PTS 14..00 (upper 8 bits)
+	• Byte +4: Bits 7–1 = PTS 14..00 (lower 7 bits), Bit 0 = 1 (marker)
+• If PTS DTS flags == 11 (10 bytes appended — PTS followed by DTS):
+	• Bytes +0 to +4 (PTS):
+		• Byte +0: Bits 7–4 = 0011, Bits 3–1 = PTS 32..30, Bit 0 = 1 (marker)
+		• Byte +1: Bits 7–0 = PTS 29..15 (upper 8 bits)
+		• Byte +2: Bits 7–1 = PTS 29..15 (lower 7 bits), Bit 0 = 1 (marker)
+		• Byte +3: Bits 7–0 = PTS 14..00 (upper 8 bits)
+		• Byte +4: Bits 7–1 = PTS 14..00 (lower 7 bits), Bit 0 = 1 (marker)
+	• Bytes +5 to +9 (DTS):
+		• Byte +5: Bits 7–4 = 0001, Bits 3–1 = DTS 32..30, Bit 0 = 1 (marker)
+		• Byte +6: Bits 7–0 = DTS 29..15 (upper 8 bits)
+		• Byte +7: Bits 7–1 = DTS 29..15 (lower 7 bits), Bit 0 = 1 (marker)
+		• Byte +8: Bits 7–0 = DTS 14..00 (upper 8 bits)
+		• Byte +9: Bits 7–1 = DTS 14..00 (lower 7 bits), Bit 0 = 1 (marker)
+
+B. ESCR flag (Byte 7, bit 5)
+
+If set to 1, the following 6 bytes are appended to the header data field. This is the Elementary Stream Clock Reference, used if the stream and system levels are not synchronized (i.e. ESCR differs from SCR in the PACK header).
+• Byte +0: Bits 7–6 = 00 (reserved), Bits 5–3 = ESCR base 32..30, Bit 2 = 1 (marker), Bits 1–0 = ESCR base 29..15 (upper 2 bits)
+• Byte +1: Bits 7–0 = ESCR base 29..15 (middle 8 bits)
+• Byte +2: Bits 7–3 = ESCR base 29..15 (lower 5 bits), Bit 2 = 1 (marker), Bits 1–0 = ESCR base 14..00 (upper 2 bits)
+• Byte +3: Bits 7–0 = ESCR base 14..00 (middle 8 bits)
+• Byte +4: Bits 7–3 = ESCR base 14..00 (lower 5 bits), Bit 2 = 1 (marker), Bits 1–0 = ESCR ext (upper 2 bits)
+• Byte +5: Bits 7–1 = ESCR ext (lower 7 bits), Bit 0 = 1 (marker)
+
+C. ES rate flag (Byte 7, bit 4)
+
+If set to 1, the following 3 bytes are appended to the header data field. Specifies the rate at which data is delivered for this stream, in units of 50 bytes/second.
+• Byte +0: Bit 7 = 1 (marker), Bits 6–0 = ES rate (upper 7 bits)
+• Byte +1: Bits 7–0 = ES rate (middle 8 bits)
+• Byte +2: Bits 7–1 = ES rate (lower 7 bits; 22 bits total), Bit 0 = 1 (marker)
+
+D. DSM trick mode flag (Byte 7, bit 3)
+
+• Not used by DVD.
+
+E. additional copy info flag (Byte 7, bit 2)
+
+If set to 1, the following 1 byte is appended to the header data field:
+• Byte +0: Bit 7 = 1 (marker), Bits 6–0 = additional copy info (7 bits)
+
+F. PES CRC flag (Byte 7, bit 1)
+
+If set to 1, the following 2 bytes are appended to the header data field (The polynomial used is \(X^{16} + X^{12} + X^5 + 1\)):
+• Bytes +0 to +1 (16 bits): previous PES packet CRC
+
+G. PES extension flag (Byte 7, bit 0)
+
+If set to 1, the following 1-byte extension flags header is appended to the header data field:
+• Byte +0 (Bit fields of the first extension):
+	• Bit 7: PES private data flag
+	• Bit 6: pack header field flag
+	• Bit 5: program packet sequence counter flag
+	• Bit 4: P-STD buffer flag
+	• Bits 3–1: 111 (reserved)
+	• Bit 0: PES extension flag 2
+
+Sub-fields of the First Extension (appended if their respective flags above are set to 1):
+
+1. PES private data flag (bit 7): If set to 1, 16 bytes of user defined data is appended to the header data field.
+2. pack header field flag (bit 6): If set to 1, the 8-bit pack field length value is appended to the header data field.
+3. program packet sequence counter flag (bit 5): If set to 1, the following 2 bytes are appended to the header data field:
+	• Byte +0: Bit 7 = 1 (marker), Bits 6–0 = packet sequence counter (7 bits)
+	• Byte +1: Bit 7 = 1 (marker), Bit 6 = MPEG1_MPEG2 identifier (1 bit), Bits 5–0 = original stuffing length (6 bits)
+4. P-STD buffer flag (bit 4): If set to 1, the following 2 bytes are appended to the header data field:
+	• Byte +0: Bits 7–6 = 01 (fixed prefix), Bit 5 = P-STD buffer scale (0 = 128 bytes, 1 = 1024 bytes), Bits 4–0 = P-STD buffer size (upper 5 bits)
+	• Byte +1: Bits 7–0 = P-STD buffer size (lower 8 bits; 13 bits total)
+5. PES extension flag 2 (bit 0): If set to 1, the following 2 bytes are appended to the header data field (which is then followed by the indicated number of bytes):
+	• Byte +0: Bit 7 = 1 (marker), Bits 6–0 = PES extension field length (7 bits)
+	• Byte +1: Bits 7–0 = reserved (8 bits)
+
+5. The Rest of the Packet
+
+Following all the extension data are optional stuffing bytes (0xFF), which are included in the PES header data length, and then the payload. In the case of private streams (0xBD / 0xBF), the first byte of the payload is the sub-stream number.
