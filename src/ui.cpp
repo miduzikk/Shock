@@ -1113,6 +1113,11 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
             spu_lba = ctx.pl_spu_lba;
         }
     }
+    // In titles, SPRM2 controls whether subtitles are shown. Menus always draw
+    // their SPU (button highlights), so only gate the title domain.
+    if (ctx.pl_domain == "VTST" && !subpicture_display_enabled(vm.SPRM[2])) {
+        spu_lba = 0;
+    }
 
     bool need_compose = new_video || ctx.pl_rgba.empty() || ctx.pl_enh_dirty;
 

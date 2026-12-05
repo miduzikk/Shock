@@ -91,8 +91,16 @@ void DVD_VM::reset() {
 
 void DVD_VM::init_system_registers() {
     SPRM[1] = 0;     // audio channel
+    SPRM[2] = 62;    // subpicture: none
     SPRM[13] = 0x01; // parental control level
     SPRM[20] = 1;    // region code
+}
+
+bool subpicture_display_enabled(uint16_t spstn) {
+    uint16_t stream = spstn & 0x3F;
+    if (stream == 63) return true;  // forced
+    if (stream == 62) return false; // none
+    return (spstn & 0x40) != 0;     // bit6: display flag
 }
 
 uint16_t DVD_VM::get_register(bool is_sprm, uint16_t num) const {
@@ -331,6 +339,7 @@ VM_ExecResult DVD_VM::execute_list(const std::vector<PGC_Command>& commands,
 
 void DVD_VM::reset_sprm_defaults() {
     for (int i = 0; i < 24; i++) SPRM[i] = 0;
+    SPRM[2]  = 62;
     SPRM[3]  = 1;
     SPRM[4]  = 1;
     SPRM[5]  = 1;

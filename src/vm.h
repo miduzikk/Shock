@@ -179,6 +179,9 @@ public:
 };
 
 bool decode_command(const uint8_t raw[8], DVD_Command& out, bool disable_hex = false);
+// SPRM2 (SPSTN): returns true when the subpicture stream should be rendered.
+// bit6 of SPRM2 is the "display" flag; 62 = none, 63 = forced.
+bool subpicture_display_enabled(uint16_t spstn);
 const char* compare_op_name(CompareOp op);
 const char* set_op_name(SetOp op);
 const char* link_target_name(LinkTarget t);
