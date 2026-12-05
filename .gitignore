@@ -1,0 +1,15 @@
+# build artifacts
+*.o
+*.d
+*.obj
+*.exe
+Shock
+Shock-linux64
+Shock-linux32
+Shock-win32.exe
+Shock-win64.exe
+
+# runtime files
+saves/
+imgui.ini
+*.log
