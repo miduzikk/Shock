@@ -2224,7 +2224,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
 
     if (ctx.show_about_window) {
         ImGui::Begin("About Shock", &ctx.show_about_window, ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::Text("Shock v1.0 - DVD-Video VM Accurate Emulator");
+        ImGui::Text("Shock v1.1 - DVD-Video VM Accurate Emulator");
         ImGui::Text("Built with C++, SDL2 and Dear ImGui");
         ImGui::Text("Created by miduzik, 2026");
         ImGui::Separator();
