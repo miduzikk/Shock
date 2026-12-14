@@ -93,6 +93,7 @@ struct UI_Context {
     SPU_Export_Job spu_export;
     bool show_player_editor = false;
     bool show_enhancements = false;
+    bool show_clut_viewer = false;
     bool window_fullscreen = false;
     bool realism_mode = false;   // simulate disc seek/read latency on dumps
     int   enh_mode = 0;          // 0=off, 1=bilinear, 2=lanczos3 + sharpen
@@ -211,7 +212,10 @@ struct UI_Context {
     uint32_t    pl_rendered_nav = 0;
     uint32_t    pl_rendered_spu = 0;
     int         pl_rendered_highlight = -1;
+    int         pl_rendered_action = -1;
     int         pl_highlight = 0;
+    int         pl_action_button = -1;   // button currently actioned (pressed)
+    double      pl_action_until = 0.0;   // min time to keep action colors visible
     uint64_t    pl_nav_sig = 0;
     std::string pl_status;
 

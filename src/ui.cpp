@@ -355,6 +355,7 @@ static VTS_PTT_SRPT* player_get_ptt(UI_Context& ctx, DVD_Drive& drive,
 static void player_stop(UI_Context& ctx) {
     ctx.pl_active = false;
     ctx.pl_nav_pending = false;
+    ctx.pl_action_button = -1;
     ctx.pl_video.close();
     ctx.pl_audio_dec.close();
     ctx.pl_video_ready = false;
@@ -401,23 +402,69 @@ static void player_render_spu(UI_Context& ctx, DVD_Drive& drive) {
         int coln = b.btn_coln;
         if (coln >= 1 && coln <= 3) {
             const uint8_t* s = ctx.pl_pci.sl_coli[coln - 1];
+            // SL_COLI holds two schemes: bytes 0-3 are the "selection"
+            // (highlighted) colors, bytes 4-7 the "action" (pressed) colors.
+            bool actioned = (ctx.pl_action_button >= 0 &&
+                             ctx.pl_action_button == ctx.pl_highlight);
+            int off = actioned ? 4 : 0;
             hl.active = true;
             hl.x0 = b.start_x; hl.y0 = b.start_y;
             hl.x1 = b.end_x;   hl.y1 = b.end_y;
-            hl.colors[3] = (s[0] >> 4) & 0xF;
-            hl.colors[2] = s[0] & 0xF;
-            hl.colors[1] = (s[1] >> 4) & 0xF;
-            hl.colors[0] = s[1] & 0xF;
-            hl.contrasts[3] = (s[2] >> 4) & 0xF;
-            hl.contrasts[2] = s[2] & 0xF;
-            hl.contrasts[1] = (s[3] >> 4) & 0xF;
-            hl.contrasts[0] = s[3] & 0xF;
+            hl.colors[3] = (s[off + 0] >> 4) & 0xF;
+            hl.colors[2] = s[off + 0] & 0xF;
+            hl.colors[1] = (s[off + 1] >> 4) & 0xF;
+            hl.colors[0] = s[off + 1] & 0xF;
+            hl.contrasts[3] = (s[off + 2] >> 4) & 0xF;
+            hl.contrasts[2] = s[off + 2] & 0xF;
+            hl.contrasts[1] = (s[off + 3] >> 4) & 0xF;
+            hl.contrasts[0] = s[off + 3] & 0xF;
             hl_ptr = &hl;
         }
     }
 
     ctx.pl_spu_rgba.assign((size_t)ctx.pl_w * ctx.pl_h * 4, 0);
     render_spu_to_rgba(state, clut, ctx.pl_w, ctx.pl_h, ctx.pl_spu_rgba.data(), hl_ptr);
+}
+
+// Composite the current video frame with the subpicture overlay and upload it
+// to the player texture. Split out so the Realism-mode "read" pause can keep
+// refreshing the highlight (e.g. show action colors) without advancing video.
+static void player_compose_and_upload(UI_Context& ctx) {
+    if (ctx.pl_video_rgba.empty()) return;
+    ctx.pl_rgba = ctx.pl_video_rgba;
+    if (!ctx.pl_spu_rgba.empty() &&
+        ctx.pl_spu_rgba.size() == ctx.pl_rgba.size()) {
+        for (size_t i = 0; i < ctx.pl_rgba.size(); i += 4) {
+            uint8_t a = ctx.pl_spu_rgba[i + 3];
+            if (!a) continue;
+            uint8_t ia = (uint8_t)(255 - a);
+            for (int c = 0; c < 3; c++) {
+                ctx.pl_rgba[i + c] = (uint8_t)(
+                    (ctx.pl_spu_rgba[i + c] * a + ctx.pl_rgba[i + c] * ia) / 255);
+            }
+        }
+    }
+    const uint8_t* upload_src = ctx.pl_rgba.data();
+    int up_w = ctx.pl_w;
+    int up_h = ctx.pl_h;
+    if (ctx.enh_mode != 0 && ctx.enh_scale > 1) {
+        int scale = std::clamp(ctx.enh_scale, 1, 4);
+        up_w = ctx.pl_w * scale;
+        up_h = ctx.pl_h * scale;
+        ctx.pl_enh_rgba.resize((size_t)up_w * up_h * 4);
+        if (ctx.enh_mode == 1) {
+            upscale_bilinear(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
+                             ctx.pl_enh_rgba.data(), up_w, up_h);
+        } else {
+            upscale_lanczos3(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
+                             ctx.pl_enh_rgba.data(), up_w, up_h,
+                             ctx.enh_sharpness);
+        }
+        upload_src = ctx.pl_enh_rgba.data();
+    }
+    upload_rgba_texture(ctx.sdl_renderer, ctx.pl_texture, ctx.pl_tex_w,
+                        ctx.pl_tex_h, up_w, up_h, upload_src);
+    ctx.pl_enh_dirty = false;
 }
 
 // Resolve a cumulative title-set sector range to the actual VTS_XX_N.VOB file
@@ -455,6 +502,7 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
     (void)parser;
     ctx.pl_cell = cell;
     ctx.pl_cell_loops = 0;
+    ctx.pl_action_button = -1;
     const Cell_Playback_Info& cp = pgc.cells_playback[cell];
     Cell_Position_Info pos{};
     if (cell < (int)pgc.cells_position.size()) pos = pgc.cells_position[cell];
@@ -810,6 +858,9 @@ static void player_request_nav(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pa
         !ctx.pl_nav_pending) {
         ctx.pl_nav_pending = true;
         ctx.pl_nav_delay_until = ImGui::GetTime() + 1.0;
+        // Keep the pressed button in its action colors for the whole read.
+        if (ctx.pl_action_button >= 0)
+            ctx.pl_action_until = ctx.pl_nav_delay_until + 0.05;
         ctx.pl_pending_nav = r;
         logs.push_back("[PLAYER] Realism: emulating ~1s disc read before transition");
         return;
@@ -823,6 +874,7 @@ static bool player_enter_pgc(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
                              int start_program) {
     if (!entry || depth > 24) return false;
 
+    ctx.pl_action_button = -1;
     ctx.pl_domain = entry->domain;
     ctx.pl_vts = entry->title_set;
     ctx.pl_pgc_index = entry->pgc_index;
@@ -920,11 +972,24 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                         DVD_VM& vm, double now) {
     if (!ctx.pl_active) return;
 
+    // Clear a transient action highlight once its minimum display time ends
+    // (only relevant for non-navigating buttons).
+    if (ctx.pl_action_button >= 0 && !ctx.pl_nav_pending &&
+        now >= ctx.pl_action_until) {
+        ctx.pl_action_button = -1;
+    }
+
     // Realism mode: freeze the current picture while the "virtual laser" seeks
-    // and reads the target, then perform the deferred transition.
+    // and reads the target, then perform the deferred transition. Keep
+    // refreshing the subpicture so the pressed button shows its action colors.
     if (ctx.pl_nav_pending) {
+        if (!ctx.pl_video_rgba.empty()) {
+            player_render_spu(ctx, drive);
+            player_compose_and_upload(ctx);
+        }
         if (now >= ctx.pl_nav_delay_until) {
             ctx.pl_nav_pending = false;
+            ctx.pl_action_button = -1;
             VM_ExecResult r = ctx.pl_pending_nav;
             player_follow_nav(ctx, drive, parser, vm, r, ctx.informer_logs, 0);
         }
@@ -1208,50 +1273,17 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
     }
 
     if (spu_lba != ctx.pl_rendered_spu ||
-        ctx.pl_highlight != ctx.pl_rendered_highlight) {
+        ctx.pl_highlight != ctx.pl_rendered_highlight ||
+        ctx.pl_action_button != ctx.pl_rendered_action) {
         ctx.pl_spu_lba = spu_lba;
         ctx.pl_rendered_spu = spu_lba;
         ctx.pl_rendered_highlight = ctx.pl_highlight;
+        ctx.pl_rendered_action = ctx.pl_action_button;
         player_render_spu(ctx, drive);
         need_compose = true;
     }
 
-    if (need_compose && !ctx.pl_video_rgba.empty()) {
-        ctx.pl_rgba = ctx.pl_video_rgba;
-        if (!ctx.pl_spu_rgba.empty() &&
-            ctx.pl_spu_rgba.size() == ctx.pl_rgba.size()) {
-            for (size_t i = 0; i < ctx.pl_rgba.size(); i += 4) {
-                uint8_t a = ctx.pl_spu_rgba[i + 3];
-                if (!a) continue;
-                uint8_t ia = (uint8_t)(255 - a);
-                for (int c = 0; c < 3; c++) {
-                    ctx.pl_rgba[i + c] = (uint8_t)(
-                        (ctx.pl_spu_rgba[i + c] * a + ctx.pl_rgba[i + c] * ia) / 255);
-                }
-            }
-        }
-        const uint8_t* upload_src = ctx.pl_rgba.data();
-        int up_w = ctx.pl_w;
-        int up_h = ctx.pl_h;
-        if (ctx.enh_mode != 0 && ctx.enh_scale > 1) {
-            int scale = std::clamp(ctx.enh_scale, 1, 4);
-            up_w = ctx.pl_w * scale;
-            up_h = ctx.pl_h * scale;
-            ctx.pl_enh_rgba.resize((size_t)up_w * up_h * 4);
-            if (ctx.enh_mode == 1) {
-                upscale_bilinear(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
-                                 ctx.pl_enh_rgba.data(), up_w, up_h);
-            } else {
-                upscale_lanczos3(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
-                                 ctx.pl_enh_rgba.data(), up_w, up_h,
-                                 ctx.enh_sharpness);
-            }
-            upload_src = ctx.pl_enh_rgba.data();
-        }
-        upload_rgba_texture(ctx.sdl_renderer, ctx.pl_texture, ctx.pl_tex_w,
-                            ctx.pl_tex_h, up_w, up_h, upload_src);
-        ctx.pl_enh_dirty = false;
-    }
+    if (need_compose) player_compose_and_upload(ctx);
 
     // Audio: switch streams (karaoke guide vocal), keep a healthy buffer and
     // resync forward if the audio falls behind the playback clock.
@@ -1385,6 +1417,11 @@ static void player_activate(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parse
     if (!ctx.pl_has_pci || ctx.pl_highlight < 0 ||
         ctx.pl_highlight >= (int)ctx.pl_pci.buttons.size()) return;
     player_set_highlight(ctx, vm, ctx.pl_highlight);
+    // Show the button's "action" color scheme (SL_COLI bytes 4-7) while it is
+    // pressed. It stays visible for at least a short moment, and for the whole
+    // Realism-mode read pause, before the transition happens.
+    ctx.pl_action_button = ctx.pl_highlight;
+    ctx.pl_action_until = ImGui::GetTime() + 0.35;
     const VOB_PCI::Button& b = ctx.pl_pci.buttons[ctx.pl_highlight];
     VM_ExecResult r = vm.execute_instruction(b.command);
     int btn = (int)(vm.SPRM[8] / 1024);
@@ -2107,6 +2144,9 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             if (ImGui::MenuItem("Enhancements", nullptr, ctx.show_enhancements)) {
                 ctx.show_enhancements = !ctx.show_enhancements;
                 save_enh_settings(ctx);
+            }
+            if (ImGui::MenuItem("CLUT Viewer", nullptr, ctx.show_clut_viewer)) {
+                ctx.show_clut_viewer = !ctx.show_clut_viewer;
             }
             if (ImGui::MenuItem("VOB Informer", nullptr, ctx.show_vob_informer)) {
                 ctx.show_vob_informer = !ctx.show_vob_informer;
@@ -3479,6 +3519,121 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
 
         ImGui::End();
         if (!ctx.show_enhancements) save_enh_settings(ctx);
+    }
+
+    // CLUT Viewer: inspect the 16-entry colour palette of a PGC and the PCI
+    // selection/action colour schemes used for button highlighting.
+    if (ctx.show_clut_viewer) {
+        ImGui::SetNextWindowSize(ImVec2(500, 620), ImGuiCond_FirstUseEver);
+        ImGui::Begin("CLUT Viewer", &ctx.show_clut_viewer);
+
+        const PGC* pgc = nullptr;
+        const char* src_label = "none";
+        if (ctx.pl_active) {
+            pgc = &ctx.pl_pgc;
+            src_label = "Playing PGC";
+        } else if (ctx.pgc_selected_index >= 0 &&
+                   ctx.pgc_selected_index < (int)ctx.pgc_entries.size()) {
+            pgc = &ctx.pgc_entries[ctx.pgc_selected_index].pgc;
+            src_label = "Selected PGC";
+        }
+
+        auto clut_rgb = [&](int idx, uint8_t& r, uint8_t& g, uint8_t& b) {
+            r = g = b = 0;
+            if (!pgc || idx < 0 || idx > 15) return;
+            // PGC CLUT entry is (0, Y, Cr, Cb).
+            ycbcr_to_rgb(pgc->clut[idx][1], pgc->clut[idx][3],
+                         pgc->clut[idx][2], r, g, b);
+        };
+
+        if (!pgc) {
+            ImGui::TextDisabled("No PGC palette available.");
+            ImGui::TextDisabled("Start playback or select a PGC in the PGC Explorer.");
+        } else {
+            ImGui::Text("%s", src_label);
+            if (ctx.pl_active) {
+                ImGui::SameLine();
+                ImGui::TextDisabled("(%s %d PGC %d)", ctx.pl_domain.c_str(),
+                                    ctx.pl_vts, ctx.pl_pgc_index + 1);
+            }
+            ImGui::Separator();
+            if (ImGui::BeginTable("clut_table", 4,
+                    ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                    ImGuiTableFlags_SizingFixedFit)) {
+                ImGui::TableSetupColumn("Idx", ImGuiTableColumnFlags_WidthFixed, 34.0f);
+                ImGui::TableSetupColumn("Colour", ImGuiTableColumnFlags_WidthFixed, 70.0f);
+                ImGui::TableSetupColumn("Y / Cr / Cb", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+                ImGui::TableSetupColumn("RGB", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableHeadersRow();
+                for (int i = 0; i < 16; i++) {
+                    uint8_t r, g, b;
+                    clut_rgb(i, r, g, b);
+                    ImGui::TableNextRow();
+                    ImGui::TableSetColumnIndex(0);
+                    ImGui::Text("%2d", i);
+                    ImGui::TableSetColumnIndex(1);
+                    char id[24];
+                    std::snprintf(id, sizeof(id), "##clut_%d", i);
+                    ImGui::ColorButton(id, ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f),
+                                       0, ImVec2(52, 18));
+                    ImGui::TableSetColumnIndex(2);
+                    ImGui::Text("%3u / %3u / %3u",
+                                (unsigned)pgc->clut[i][1], (unsigned)pgc->clut[i][2],
+                                (unsigned)pgc->clut[i][3]);
+                    ImGui::TableSetColumnIndex(3);
+                    ImGui::Text("%3u, %3u, %3u", (unsigned)r, (unsigned)g, (unsigned)b);
+                }
+                ImGui::EndTable();
+            }
+        }
+
+        if (ctx.pl_has_pci) {
+            ImGui::Separator();
+            ImGui::Text("PCI highlight schemes (SL_COLI)");
+            ImGui::TextDisabled("Selection = bytes 0-3, action = bytes 4-7");
+            auto swatch = [&](int color_idx, const char* id) {
+                uint8_t r, g, b;
+                clut_rgb(color_idx, r, g, b);
+                ImGui::ColorButton(id, ImVec4(r / 255.0f, g / 255.0f, b / 255.0f, 1.0f),
+                                   0, ImVec2(20, 18));
+            };
+            for (int s = 0; s < 3; s++) {
+                const uint8_t* sl = ctx.pl_pci.sl_coli[s];
+                ImGui::Text("Scheme %d", s + 1);
+                int offs[2] = { 0, 4 };
+                const char* names[2] = { "  selection", "  action" };
+                for (int st = 0; st < 2; st++) {
+                    int o = offs[st];
+                    ImGui::TextUnformatted(names[st]);
+                    for (int c = 3; c >= 0; c--) {
+                        int color = (sl[o + (c >= 2 ? 0 : 1)] >>
+                                     (c == 3 || c == 1 ? 4 : 0)) & 0xF;
+                        int contr = (sl[o + (c >= 2 ? 2 : 3)] >>
+                                     (c == 3 || c == 1 ? 4 : 0)) & 0xF;
+                        char id[48];
+                        std::snprintf(id, sizeof(id), "##sw_%d_%d_%d", s, st, c);
+                        ImGui::SameLine();
+                        swatch(color, id);
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("C%d=%X/%X", c, color, contr);
+                    }
+                }
+            }
+            ImGui::Separator();
+            int hl = ctx.pl_highlight;
+            int act = ctx.pl_action_button;
+            if (hl >= 0 && hl < (int)ctx.pl_pci.buttons.size()) {
+                ImGui::Text("Highlighted button: %d (coln=%u)  state: %s",
+                            hl + 1, (unsigned)ctx.pl_pci.buttons[hl].btn_coln,
+                            (act == hl) ? "ACTION" : "SELECTION");
+            }
+            ImGui::TextDisabled("Action button: %s", act >= 0 ? "pressed" : "none");
+        } else {
+            ImGui::Separator();
+            ImGui::TextDisabled("No PCI (button) information loaded.");
+        }
+
+        ImGui::End();
     }
 
     if (ctx.show_reg_watcher) {
