@@ -9,6 +9,7 @@
 #include "portable-file-dialogs.h"
 #include <SDL2/SDL.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
