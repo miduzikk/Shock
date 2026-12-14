@@ -83,6 +83,7 @@ int main(int argc, char* argv[]) {
     std::filesystem::create_directories("saves");
     dvd_vm.load_sprm_config("saves/playerconfig.cfg");
 
+    int applied_w = 0, applied_h = 0;
     bool running = true;
     while (running) {
         SDL_Event event;
@@ -105,11 +106,19 @@ int main(int argc, char* argv[]) {
             std::string title = "Shock v1.0 - " + ui_ctx.disc_name;
             SDL_SetWindowTitle(window, title.c_str());
 
-            // update resolution
-            int current_w, current_h;
-            SDL_GetWindowSize(window, &current_w, &current_h);
-            if (current_w != ui_ctx.target_width || current_h != ui_ctx.target_height) {
-                SDL_SetWindowSize(window, ui_ctx.target_width, ui_ctx.target_height);
+            // Resize the window to the disc's video resolution only once, when the
+            // target changes. Never do it while the window is maximized/fullscreen,
+            // otherwise on Windows the window gets kicked out of its maximized
+            // state and ends up parked in the top-left corner.
+            if (ui_ctx.target_width != applied_w || ui_ctx.target_height != applied_h) {
+                Uint32 wflags = SDL_GetWindowFlags(window);
+                bool maximized = (wflags & SDL_WINDOW_MAXIMIZED) != 0;
+                bool fullscreen = (wflags & SDL_WINDOW_FULLSCREEN) != 0;
+                if (!maximized && !fullscreen) {
+                    SDL_SetWindowSize(window, ui_ctx.target_width, ui_ctx.target_height);
+                }
+                applied_w = ui_ctx.target_width;
+                applied_h = ui_ctx.target_height;
             }
         } else {
             SDL_SetWindowTitle(window, "Shock v1.0");
