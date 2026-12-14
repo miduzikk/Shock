@@ -205,6 +205,7 @@ struct UI_Context {
 
     std::vector<VOB_Nav_Pack_Info>        pl_navs;
     std::vector<VOB_Subpicture_Pack_Info> pl_spus;
+    bool        pl_spus_have_pts = false;  // scanned SPUs carry PES PTS
     VOB_PCI     pl_pci;
     bool        pl_has_pci = false;
     uint32_t    pl_nav_lba = 0;

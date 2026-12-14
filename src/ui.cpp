@@ -379,6 +379,7 @@ static void player_stop(UI_Context& ctx) {
     ctx.pl_spu_rgba.clear();
     ctx.pl_navs.clear();
     ctx.pl_spus.clear();
+    ctx.pl_spus_have_pts = false;
     ctx.pl_has_pci = false;
     ctx.pl_status.clear();
     if (ctx.pl_scanner) { delete ctx.pl_scanner; ctx.pl_scanner = nullptr; }
@@ -672,6 +673,7 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
     // VOBs do not block for seconds. The first chunk covers the current VOBU(s).
     ctx.pl_navs.clear();
     ctx.pl_spus.clear();
+    ctx.pl_spus_have_pts = false;
     ctx.pl_ptm_valid = true;
     ctx.pl_last_nav_ptm = 0;
     ctx.pl_scan_rel = cell_first;
@@ -689,6 +691,7 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
                 ctx.pl_navs.push_back(n);
             }
             ctx.pl_spus = std::move(st.subpicture_pack_details);
+            ctx.pl_spus_have_pts = st.subpicture_has_pts;
         }
         ctx.pl_scan_rel = end;
     }
@@ -1086,6 +1089,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                 ctx.pl_spus.insert(ctx.pl_spus.end(),
                                    st.subpicture_pack_details.begin(),
                                    st.subpicture_pack_details.end());
+                ctx.pl_spus_have_pts = ctx.pl_spus_have_pts || st.subpicture_has_pts;
             }
             ctx.pl_scan_rel = scan_end;
         }
@@ -1240,20 +1244,38 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
         }
     }
     if (!ctx.pl_spus.empty()) {
-        if (nav_lba != 0) {
-            // Prefer the first subpicture inside the current VOBU: it belongs to
-            // this menu page/subtitle even when the video packet starts earlier.
-            auto it = std::lower_bound(ctx.pl_spus.begin(), ctx.pl_spus.end(), nav_lba,
-                [](const VOB_Subpicture_Pack_Info& s, uint32_t v) { return s.lba < v; });
-            if (it != ctx.pl_spus.end() && (next_nav == 0 || it->lba < next_nav))
-                spu_lba = it->lba;
-        }
-        if (spu_lba == 0) {
-            // No new subpicture in this VOBU: keep the currently active one.
-            // Picking the "last SPU before the NAV" could grab a later SPU that
-            // was sent in the same VOBU for a different (timed) state, which
-            // shifts menu highlights. Persisting the active SPU is correct.
-            spu_lba = ctx.pl_spu_lba;
+        // Titles: switch subpictures by their PES presentation timestamp, like a
+        // real decoder. The old VOBU-based heuristic switched to the first SPU
+        // stored in a VOBU even when its PTS was later, making karaoke lyrics
+        // jump early by up to one VOBU (~0.3-0.5 s).
+        bool pts_timed = (ctx.pl_domain == "VTST") && ctx.pl_spus_have_pts &&
+                         ctx.pl_ptm_valid;
+        if (pts_timed) {
+            int want_substream = -1;
+            int s = vm.SPRM[2] & 0x3F;
+            if (s < 32) want_substream = 0x20 + s;
+            int64_t cur = current_ptm();
+            int best = -1;
+            // Scanned list is sorted by LBA/PTS; scan back from the newest and
+            // stop at the most recent SPU whose PTS is already due.
+            for (size_t k = ctx.pl_spus.size(); k-- > 0; ) {
+                const VOB_Subpicture_Pack_Info& sp = ctx.pl_spus[k];
+                if (!sp.has_pts) continue;
+                if (want_substream >= 0 && sp.substream != (uint8_t)want_substream) continue;
+                if ((int64_t)sp.pts <= cur) { best = (int)k; break; }
+            }
+            if (best >= 0) spu_lba = ctx.pl_spus[best].lba;
+            else spu_lba = ctx.pl_spu_lba; // nothing due yet / scan behind
+        } else {
+            // Menus (and discs without PTS): keep the first subpicture inside
+            // the current VOBU, persisting the active one when there is none.
+            if (nav_lba != 0) {
+                auto it = std::lower_bound(ctx.pl_spus.begin(), ctx.pl_spus.end(), nav_lba,
+                    [](const VOB_Subpicture_Pack_Info& s, uint32_t v) { return s.lba < v; });
+                if (it != ctx.pl_spus.end() && (next_nav == 0 || it->lba < next_nav))
+                    spu_lba = it->lba;
+            }
+            if (spu_lba == 0) spu_lba = ctx.pl_spu_lba;
         }
     }
     // In titles, SPRM2 controls whether subtitles are shown. Menus always draw
@@ -3282,9 +3304,15 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                                             for (int si = clipper.DisplayStart; si < clipper.DisplayEnd; si++) {
                                                 const VOB_Subpicture_Pack_Info& sp =
                                                     ctx.vob_stats.subpicture_pack_details[si];
-                                                char lbl[96];
-                                                std::snprintf(lbl, sizeof(lbl), "SP LBA %u (sub 0x%02X, %u B)##sp_%d",
-                                                              sp.lba, sp.substream, sp.pes_len, si);
+                                                char lbl[128];
+                                                if (sp.has_pts)
+                                                    std::snprintf(lbl, sizeof(lbl),
+                                                                  "SP LBA %u (sub 0x%02X, PTS %u)##sp_%d",
+                                                                  sp.lba, sp.substream, sp.pts, si);
+                                                else
+                                                    std::snprintf(lbl, sizeof(lbl),
+                                                                  "SP LBA %u (sub 0x%02X, no PTS)##sp_%d",
+                                                                  sp.lba, sp.substream, si);
                                                 if (ImGui::Selectable(lbl, ctx.spu_selected_lba == sp.lba)) {
                                                     ctx.spu_selected_lba = sp.lba;
                                                     SPU_Render_Output out;
@@ -3409,6 +3437,9 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                                 ImGui::Text("  nxt_ilvu_sz = %u", ctx.nav_dsi.nxt_ilvu_sz);
                                 ImGui::Text("  vob_v_s_ptm = %u", ctx.nav_dsi.vob_v_s_ptm);
                                 ImGui::Text("  vob_v_e_ptm = %u", ctx.nav_dsi.vob_v_e_ptm);
+                                ImGui::Separator();
+                                ImGui::Text("  a_synca[0]  = 0x%04X", ctx.nav_dsi.a_synca[0]);
+                                ImGui::Text("  sp_synca[0] = 0x%08X", ctx.nav_dsi.sp_synca[0]);
                                 ImGui::EndTabItem();
                             }
                             ImGui::EndTabBar();

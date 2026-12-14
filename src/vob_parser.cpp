@@ -11,6 +11,23 @@ static uint16_t rd_u16_be(const uint8_t* b) { return (uint16_t)((b[0] << 8) | b[
     return ((uint32_t)b[0] << 24) | ((uint32_t)b[1] << 16) | ((uint32_t)b[2] << 8) | b[3];
 }
 
+// Extract the PTS from a PES packet located at `pos` inside a sector.
+// Returns false when the packet has no PTS (e.g. continuation packets).
+static bool read_pes_pts(const uint8_t* sec, int pos, uint32_t& out_pts) {
+    if (pos + 14 > 2048) return false;
+    if (!(sec[pos] == 0 && sec[pos+1] == 0 && sec[pos+2] == 0x01)) return false;
+    uint8_t flags2 = sec[pos + 7];
+    if (!(flags2 & 0x80)) return false; // PTS_DTS_flags has no PTS
+    const uint8_t* p = sec + pos + 9;
+    uint64_t v = ((uint64_t)(p[0] >> 1) & 0x07) << 30 |
+                 ((uint64_t)p[1] << 22) |
+                 ((uint64_t)(p[2] >> 1) << 15) |
+                 ((uint64_t)p[3] << 7) |
+                 ((uint64_t)(p[4] >> 1));
+    out_pts = (uint32_t)v;
+    return true;
+}
+
 // Find a PES start code (00 00 01 XX) within a pack, starting from `offset`.
 // Returns offset of the start code, or -1 if not found.
 [[maybe_unused]] static int find_pes_start(const uint8_t* buf, int start, int end) {
@@ -167,6 +184,8 @@ bool VOB_Parser::classify_pack(uint32_t lba, const uint8_t sector[2048], VOB_Sta
                                 info.substream = substream;
                                 info.pes_len = pes_len;
                                 info.payload_offset = (uint32_t)payload_off;
+                                info.has_pts = read_pes_pts(sector, pos, info.pts);
+                                if (info.has_pts) stats.subpicture_has_pts = true;
                                 stats.subpicture_pack_details.push_back(info);
                                 spu_remaining_[idx] = (uint32_t)spdsz > (uint32_t)payload_len
                                     ? (uint32_t)spdsz - (uint32_t)payload_len : 0;
@@ -345,6 +364,13 @@ bool VOB_Parser::parse_nav_pack_at(uint32_t lba, VOB_PCI& out_pci, VOB_DSI& out_
     out_dsi.nxt_ilvu_sz    = rd_u16_be(dsi + 0x2A);
     out_dsi.vob_v_s_ptm    = rd_u32_be(dsi + 0x2C);
     out_dsi.vob_v_e_ptm    = rd_u32_be(dsi + 0x30);
+
+    // SYNCI — sector offsets 0x599 (audio) and 0x5A9 (subpicture).
+    // dsi points at sector 0x407, so these are dsi+0x192 and dsi+0x1A2.
+    for (int i = 0; i < 8; i++)
+        out_dsi.a_synca[i] = rd_u16_be(dsi + 0x192 + i * 2);
+    for (int i = 0; i < 32; i++)
+        out_dsi.sp_synca[i] = rd_u32_be(dsi + 0x1A2 + i * 4);
 
     return true;
 }

@@ -32,6 +32,8 @@ struct VOB_Subpicture_Pack_Info {
     uint8_t  substream;   // 0x20..0x3F
     uint32_t pes_len;
     uint32_t payload_offset; // offset within sector (after PES header + substream byte)
+    bool     has_pts = false;
+    uint32_t pts = 0;     // PES presentation time (90 kHz)
 };
 struct VOB_Stats {
     uint32_t total_packs = 0;
@@ -48,6 +50,7 @@ struct VOB_Stats {
     // For NAV packs, remember their LBA and packet sizes so we can inspect later.
     std::vector<VOB_Nav_Pack_Info> nav_pack_details;
     std::vector<VOB_Subpicture_Pack_Info> subpicture_pack_details;
+    bool subpicture_has_pts = false;  // any subpicture carried a PES PTS
 };
 
 
@@ -110,7 +113,7 @@ struct VOB_PCI {
 
 // ============================================================================
 // DSI (Data Search Information)
-// DSI data starts at 0x40E.
+// DSI data starts at 0x407 (after the Private Stream 2 PES header).
 // ============================================================================
 
 struct VOB_DSI {
@@ -139,6 +142,8 @@ struct VOB_DSI {
     // SML_AGLI (seamless angle) — 9 angles
     // VOBU_SRI — pointers
     // SYNCI — audio/subpicture sync
+    uint16_t a_synca[8];       // 0x599: relative pointer to first audio packet
+    uint32_t sp_synca[32];     // 0x5A9: relative pointer to VOBU with subpicture
 };
 
 class VOB_Parser;
