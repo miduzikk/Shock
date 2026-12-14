@@ -57,3 +57,6 @@ Arrows: up/down/left/right
 Enter: OK
 Numbers (0-9): 0-9
 ```
+
+# Goals
+In future, I want to port this player to Android, iOS (maybe), PlayStation 2 (for non-interlaced video mode, for cool quality) and many other crazy devices. At first, I want to reach 100% compability with discs. 
