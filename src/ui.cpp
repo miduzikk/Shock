@@ -29,6 +29,7 @@ static void save_enh_settings(const UI_Context& ctx) {
     std::fprintf(f, "sharpness=%.3f\n", ctx.enh_sharpness);
     std::fprintf(f, "scale=%d\n", ctx.enh_scale);
     std::fprintf(f, "open=%d\n", ctx.show_enhancements ? 1 : 0);
+    std::fprintf(f, "realism=%d\n", ctx.realism_mode ? 1 : 0);
     std::fclose(f);
 }
 
@@ -43,6 +44,7 @@ static void load_enh_settings(UI_Context& ctx) {
         else if (std::sscanf(line, "sharpness=%f", &v) == 1) ctx.enh_sharpness = std::clamp(v, 0.0f, 1.0f);
         else if (std::sscanf(line, "scale=%d", &i) == 1) ctx.enh_scale = std::clamp(i, 1, 4);
         else if (std::sscanf(line, "open=%d", &i) == 1) ctx.show_enhancements = (i != 0);
+        else if (std::sscanf(line, "realism=%d", &i) == 1) ctx.realism_mode = (i != 0);
     }
     std::fclose(f);
 }
@@ -352,6 +354,7 @@ static VTS_PTT_SRPT* player_get_ptt(UI_Context& ctx, DVD_Drive& drive,
 
 static void player_stop(UI_Context& ctx) {
     ctx.pl_active = false;
+    ctx.pl_nav_pending = false;
     ctx.pl_video.close();
     ctx.pl_audio_dec.close();
     ctx.pl_video_ready = false;
@@ -786,6 +789,34 @@ static bool player_follow_nav(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& par
     return true;
 }
 
+// Route a navigation result either straight to player_follow_nav or, in
+// Realism mode on a disc dump, behind a short "disc read" delay. Real optical
+// media already pays this latency in hardware, so it is only emulated for
+// ISO/folder dumps.
+static void player_request_nav(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
+                               DVD_VM& vm, const VM_ExecResult& r,
+                               std::vector<std::string>& logs) {
+    bool navigating = (r.action == VM_Action::Link || r.action == VM_Action::Jump ||
+                       r.action == VM_Action::Call);
+    if (!navigating) return;
+
+    // Never stall session teardown or a no-op link.
+    bool real_transition =
+        (r.link_target != LinkTarget::NONE || r.jump_target != JumpTarget::NONE) &&
+        r.jump_target != JumpTarget::Exit &&
+        r.link_target != LinkTarget::LinkNoLink;
+
+    if (real_transition && ctx.realism_mode && ctx.pl_is_dump &&
+        !ctx.pl_nav_pending) {
+        ctx.pl_nav_pending = true;
+        ctx.pl_nav_delay_until = ImGui::GetTime() + 1.0;
+        ctx.pl_pending_nav = r;
+        logs.push_back("[PLAYER] Realism: emulating ~1s disc read before transition");
+        return;
+    }
+    player_follow_nav(ctx, drive, parser, vm, r, logs, 0);
+}
+
 static bool player_enter_pgc(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                              DVD_VM& vm, PGC_UI_Entry* entry,
                              std::vector<std::string>& logs, int depth,
@@ -887,7 +918,20 @@ static void player_start(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
 
 static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                         DVD_VM& vm, double now) {
-    if (!ctx.pl_active || ctx.pl_paused || !ctx.pl_video_ready) return;
+    if (!ctx.pl_active) return;
+
+    // Realism mode: freeze the current picture while the "virtual laser" seeks
+    // and reads the target, then perform the deferred transition.
+    if (ctx.pl_nav_pending) {
+        if (now >= ctx.pl_nav_delay_until) {
+            ctx.pl_nav_pending = false;
+            VM_ExecResult r = ctx.pl_pending_nav;
+            player_follow_nav(ctx, drive, parser, vm, r, ctx.informer_logs, 0);
+        }
+        return;
+    }
+
+    if (ctx.pl_paused || !ctx.pl_video_ready) return;
 
     int64_t bound = (ctx.pl_cell_end > ctx.pl_cell_start) ? ctx.pl_cell_end : -1;
 
@@ -979,7 +1023,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                     reset_clock();
                     return false;
                 }
-                player_follow_nav(ctx, drive, parser, vm, cr, ctx.informer_logs, 0);
+                player_request_nav(ctx, drive, parser, vm, cr, ctx.informer_logs);
                 return true;
             }
         }
@@ -994,7 +1038,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
         VM_ExecResult r = vm.execute_list(ctx.pl_pgc.command_table.post_commands, 0);
         if (r.action == VM_Action::Link || r.action == VM_Action::Jump ||
             r.action == VM_Action::Call) {
-            player_follow_nav(ctx, drive, parser, vm, r, ctx.informer_logs, 0);
+            player_request_nav(ctx, drive, parser, vm, r, ctx.informer_logs);
             return true;
         }
         // No navigation: menus without an explicit loop keep looping; titles end.
@@ -1337,6 +1381,7 @@ static void player_move_highlight(UI_Context& ctx, DVD_VM& vm, int dx, int dy) {
 
 static void player_activate(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                             DVD_VM& vm, std::vector<std::string>& logs) {
+    if (ctx.pl_nav_pending) return; // already "reading" the next block
     if (!ctx.pl_has_pci || ctx.pl_highlight < 0 ||
         ctx.pl_highlight >= (int)ctx.pl_pci.buttons.size()) return;
     player_set_highlight(ctx, vm, ctx.pl_highlight);
@@ -1347,7 +1392,7 @@ static void player_activate(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parse
         ctx.pl_highlight = btn - 1;
     if (r.action == VM_Action::Link || r.action == VM_Action::Jump ||
         r.action == VM_Action::Call) {
-        player_follow_nav(ctx, drive, parser, vm, r, logs, 0);
+        player_request_nav(ctx, drive, parser, vm, r, logs);
     }
 }
 
@@ -1356,8 +1401,9 @@ static void player_draw(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
     if (!ctx.pl_active) return;
 
     // Keyboard navigation for menus: arrows move the highlight, Enter/Space
-    // activates, number keys jump directly to a button.
-    if (!ImGui::GetIO().WantTextInput) {
+    // activates, number keys jump directly to a button. Ignore input while a
+    // Realism-mode read is in progress.
+    if (!ctx.pl_nav_pending && !ImGui::GetIO().WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow))  player_move_highlight(ctx, vm, -1, 0);
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) player_move_highlight(ctx, vm, 1, 0);
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))    player_move_highlight(ctx, vm, 0, -1);
@@ -1409,7 +1455,7 @@ static void player_draw(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
 
     bool window_hovered = ImGui::IsWindowHovered();
 
-    if (ctx.pl_has_pci && !ctx.pl_pci.buttons.empty()) {
+    if (!ctx.pl_nav_pending && ctx.pl_has_pci && !ctx.pl_pci.buttons.empty()) {
         ImVec2 mouse = ImGui::GetMousePos();
         ImVec2 mdelta = ImGui::GetIO().MouseDelta;
         bool mouse_moved = mdelta.x != 0.0f || mdelta.y != 0.0f;
@@ -1456,6 +1502,7 @@ bool ui_player_smoke(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_
                      int target_vts, int target_pgcn, int target_program,
                      bool preserve_iso) {
     if (!drive.mount_folder(folder, preserve_iso)) return false;
+    ctx.pl_is_dump = true;
     VMG_Header vmg{};
     if (!parser.parse_vmg_manager(vmg)) return false;
     ctx.disc_name = vmg.provider_id;
@@ -1638,7 +1685,8 @@ bool ui_player_smoke(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_
 
 static void ui_open_video_ts(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                              DVD_VM& vm, const std::string& folder,
-                             bool preserve_iso = false) {
+                             bool preserve_iso = false, bool from_optical = false) {
+    ctx.pl_is_dump = !from_optical;
     if (!drive.mount_folder(folder, preserve_iso)) {
         ctx.current_status = "Status: ERROR (Invalid DVD Folder)";
         return;
@@ -1965,7 +2013,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                 ctx.informer_logs.push_back("[UI] Searching for a mounted DVD / optical drive...");
                 std::string folder, err;
                 if (drive.mount_optical_drive(folder, err)) {
-                    ui_open_video_ts(ctx, drive, parser, vm, folder);
+                    ui_open_video_ts(ctx, drive, parser, vm, folder, false, true);
                 } else {
                     ctx.informer_logs.push_back("[UI] No disc opened: " + err);
                 }
@@ -2025,6 +2073,11 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                 ctx.pl_start_from_menu = !ctx.pl_start_from_menu;
                 if (ctx.pl_active)
                     player_start(ctx, drive, parser, vm, ctx.informer_logs);
+            }
+            if (ImGui::MenuItem("Realism mode", nullptr, ctx.realism_mode)) {
+                ctx.realism_mode = !ctx.realism_mode;
+                if (!ctx.realism_mode) ctx.pl_nav_pending = false;
+                save_enh_settings(ctx);
             }
             if (ImGui::MenuItem("Debug Info", nullptr, ctx.pl_show_debug)) {
                 ctx.pl_show_debug = !ctx.pl_show_debug;
@@ -3393,7 +3446,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
 
     // Enhancements window
     if (ctx.show_enhancements) {
-        ImGui::SetNextWindowSize(ImVec2(540, 230), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(560, 330), ImGuiCond_FirstUseEver);
         ImGui::Begin("Enhancements", &ctx.show_enhancements);
 
         ImGui::Text("Real-time spatial upscaling for the player surface.");
@@ -3414,6 +3467,15 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                         ctx.pl_w, ctx.pl_h,
                         ctx.pl_w * ctx.enh_scale, ctx.pl_h * ctx.enh_scale);
         }
+
+        ImGui::Separator();
+        ImGui::Text("Player");
+        if (ImGui::Checkbox("Realism mode", &ctx.realism_mode)) {
+            if (!ctx.realism_mode) ctx.pl_nav_pending = false;
+            save_enh_settings(ctx);
+        }
+        ImGui::TextDisabled("Adds ~1s disc seek/read latency before transitions.");
+        ImGui::TextDisabled("Only applies to ISO/folder dumps, not real optical discs.");
 
         ImGui::End();
         if (!ctx.show_enhancements) save_enh_settings(ctx);

@@ -94,6 +94,7 @@ struct UI_Context {
     bool show_player_editor = false;
     bool show_enhancements = false;
     bool window_fullscreen = false;
+    bool realism_mode = false;   // simulate disc seek/read latency on dumps
     int   enh_mode = 0;          // 0=off, 1=bilinear, 2=lanczos3 + sharpen
     float enh_sharpness = 0.35f;
     int   enh_scale = 2;
@@ -213,6 +214,13 @@ struct UI_Context {
     int         pl_highlight = 0;
     uint64_t    pl_nav_sig = 0;
     std::string pl_status;
+
+    // Realism mode: medium is a dump (ISO/folder) vs a real optical disc.
+    bool        pl_is_dump = false;
+    // Deferred navigation used to emulate disc seek/read latency.
+    bool        pl_nav_pending = false;
+    double      pl_nav_delay_until = 0.0;
+    VM_ExecResult pl_pending_nav;
 };
 
 void ui_init(UI_Context& ctx);
