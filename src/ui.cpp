@@ -25,7 +25,7 @@ static void save_enh_settings(const UI_Context& ctx) {
     std::filesystem::create_directories("saves");
     FILE* f = std::fopen("saves/enhancements.cfg", "w");
     if (!f) return;
-    std::fprintf(f, "upscaler=%d\n", ctx.enh_mode);
+    std::fprintf(f, "upscaler2=%d\n", ctx.enh_mode);
     std::fprintf(f, "sharpness=%.3f\n", ctx.enh_sharpness);
     std::fprintf(f, "scale=%d\n", ctx.enh_scale);
     std::fprintf(f, "open=%d\n", ctx.show_enhancements ? 1 : 0);
@@ -37,16 +37,25 @@ static void load_enh_settings(UI_Context& ctx) {
     FILE* f = std::fopen("saves/enhancements.cfg", "r");
     if (!f) return;
     char line[128];
+    bool have_new_mode = false;
+    int  old_mode = -1;
     while (std::fgets(line, sizeof(line), f)) {
         int i = 0;
         float v = 0.0f;
-        if (std::sscanf(line, "upscaler=%d", &i) == 1) ctx.enh_mode = std::clamp(i, 0, 2);
+        if (std::sscanf(line, "upscaler2=%d", &i) == 1) {
+            ctx.enh_mode = std::clamp(i, 0, 3);
+            have_new_mode = true;
+        }
+        else if (std::sscanf(line, "upscaler=%d", &i) == 1) old_mode = i;
         else if (std::sscanf(line, "sharpness=%f", &v) == 1) ctx.enh_sharpness = std::clamp(v, 0.0f, 1.0f);
         else if (std::sscanf(line, "scale=%d", &i) == 1) ctx.enh_scale = std::clamp(i, 1, 4);
         else if (std::sscanf(line, "open=%d", &i) == 1) ctx.show_enhancements = (i != 0);
         else if (std::sscanf(line, "realism=%d", &i) == 1) ctx.realism_mode = (i != 0);
     }
     std::fclose(f);
+    // Migrate the old CPU-only scheme: any enabled CPU mode becomes the
+    // zero-cost hardware path, which is what fixes the heavy per-frame lag.
+    if (!have_new_mode && old_mode >= 0) ctx.enh_mode = (old_mode == 0) ? 0 : 1;
 }
 
 void ui_init(UI_Context& ctx) {
@@ -447,23 +456,48 @@ static void player_compose_and_upload(UI_Context& ctx) {
     const uint8_t* upload_src = ctx.pl_rgba.data();
     int up_w = ctx.pl_w;
     int up_h = ctx.pl_h;
-    if (ctx.enh_mode != 0 && ctx.enh_scale > 1) {
-        int scale = std::clamp(ctx.enh_scale, 1, 4);
-        up_w = ctx.pl_w * scale;
-        up_h = ctx.pl_h * scale;
-        ctx.pl_enh_rgba.resize((size_t)up_w * up_h * 4);
-        if (ctx.enh_mode == 1) {
-            upscale_bilinear(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
-                             ctx.pl_enh_rgba.data(), up_w, up_h);
-        } else {
-            upscale_lanczos3(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
-                             ctx.pl_enh_rgba.data(), up_w, up_h,
-                             ctx.enh_sharpness);
+
+    // Mode 1 is the hardware path: upload the native frame and let the GPU
+    // filter it during the final blit. No per-frame CPU pixel work at all.
+    // Modes 2/3 are software upscalers (bilinear / Lanczos3).
+    bool cpu_upscale = (ctx.enh_mode == 2 || ctx.enh_mode == 3);
+    if (cpu_upscale && ctx.enh_scale > 1) {
+        double scale = std::clamp(ctx.enh_scale, 1, 4);
+
+        // Never render more pixels than the window can actually display. This
+        // avoids e.g. scaling a 720x576 menu to 4x on a 1280x720 window. The
+        // factor is uniform so the picture keeps its aspect ratio.
+        int win_w = 0, win_h = 0;
+        if (ctx.sdl_renderer &&
+            SDL_GetRendererOutputSize(ctx.sdl_renderer, &win_w, &win_h) == 0 &&
+            win_w > 0 && win_h > 0) {
+            double fit = std::min((double)win_w / (double)ctx.pl_w,
+                                  (double)win_h / (double)ctx.pl_h);
+            if (fit < scale) scale = fit;
         }
-        upload_src = ctx.pl_enh_rgba.data();
+        if (scale < 1.0) scale = 1.0;
+        up_w = (int)std::lround((double)ctx.pl_w * scale);
+        up_h = (int)std::lround((double)ctx.pl_h * scale);
+
+        if (up_w != ctx.pl_w || up_h != ctx.pl_h) {
+            ctx.pl_enh_rgba.resize((size_t)up_w * up_h * 4);
+            if (ctx.enh_mode == 2) {
+                upscale_bilinear(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
+                                 ctx.pl_enh_rgba.data(), up_w, up_h);
+            } else {
+                upscale_lanczos3(ctx.pl_rgba.data(), ctx.pl_w, ctx.pl_h,
+                                 ctx.pl_enh_rgba.data(), up_w, up_h,
+                                 ctx.enh_sharpness);
+            }
+            upload_src = ctx.pl_enh_rgba.data();
+        }
     }
     upload_rgba_texture(ctx.sdl_renderer, ctx.pl_texture, ctx.pl_tex_w,
                         ctx.pl_tex_h, up_w, up_h, upload_src);
+    if (ctx.pl_texture) {
+        SDL_SetTextureScaleMode(ctx.pl_texture,
+            ctx.enh_mode == 1 ? SDL_ScaleModeBest : SDL_ScaleModeLinear);
+    }
     ctx.pl_enh_dirty = false;
 }
 
@@ -3492,19 +3526,26 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
         ImGui::Text("Real-time spatial upscaling for the player surface.");
         ImGui::Separator();
 
-        const char* modes[] = { "Off", "Bilinear (fast)",
-                                "Lanczos3 + sharpening (quality)" };
+        const char* modes[] = { "Off",
+                                "Hardware / GPU (fast, recommended)",
+                                "Bilinear (CPU)",
+                                "Lanczos3 + sharpening (CPU, quality)" };
         if (ImGui::Combo("Upscaler", &ctx.enh_mode, modes, IM_ARRAYSIZE(modes))) {
+            ctx.enh_mode = std::clamp(ctx.enh_mode, 0, 3);
             ctx.pl_enh_dirty = true;
             save_enh_settings(ctx);
         }
-        if (ctx.enh_mode != 0) {
+        if (ctx.enh_mode == 1) {
+            ImGui::TextDisabled("Native frame is scaled by the GPU during the final blit.");
+            ImGui::TextDisabled("No per-frame CPU work; the smooth path.");
+        }
+        if (ctx.enh_mode == 2 || ctx.enh_mode == 3) {
             if (ImGui::SliderFloat("Sharpening", &ctx.enh_sharpness, 0.0f, 1.0f, "%.2f")) {
                 ctx.pl_enh_dirty = true;
                 save_enh_settings(ctx);
             }
-            ImGui::Text("Scale: %dx  (%dx%d -> %dx%d)", ctx.enh_scale,
-                        ctx.pl_w, ctx.pl_h,
+            ImGui::Text("Scale: up to %dx  (%dx%d -> max %dx%d, capped to window)",
+                        ctx.enh_scale, ctx.pl_w, ctx.pl_h,
                         ctx.pl_w * ctx.enh_scale, ctx.pl_h * ctx.enh_scale);
         }
 

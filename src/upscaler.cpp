@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -50,9 +51,13 @@ inline uint8_t clamp8(float v) {
     return (uint8_t)(v + 0.5f);
 }
 
-void sharpen_rgba(uint8_t* img, int w, int h, float amount) {
+void sharpen_rgba(uint8_t* img, int w, int h, float amount,
+                  std::vector<uint8_t>& copy) {
     if (amount <= 0.001f) return;
-    std::vector<uint8_t> copy(img, img + (size_t)w * h * 4);
+    size_t bytes = (size_t)w * h * 4;
+    copy.resize(bytes);
+    std::memcpy(copy.data(), img, bytes);
+    const uint8_t* copy_ptr = copy.data();
     parallel_rows(0, h, [&](int y) {
         int ym = (y > 0) ? y - 1 : y;
         int yp = (y + 1 < h) ? y + 1 : y;
@@ -61,16 +66,31 @@ void sharpen_rgba(uint8_t* img, int w, int h, float amount) {
             int xp = (x + 1 < w) ? x + 1 : x;
             size_t o = ((size_t)y * w + x) * 4;
             for (int c = 0; c < 3; c++) {
-                float center = copy[o + c];
-                float up = copy[((size_t)ym * w + x) * 4 + c];
-                float down = copy[((size_t)yp * w + x) * 4 + c];
-                float left = copy[((size_t)y * w + xm) * 4 + c];
-                float right = copy[((size_t)y * w + xp) * 4 + c];
+                float center = copy_ptr[o + c];
+                float up = copy_ptr[((size_t)ym * w + x) * 4 + c];
+                float down = copy_ptr[((size_t)yp * w + x) * 4 + c];
+                float left = copy_ptr[((size_t)y * w + xm) * 4 + c];
+                float right = copy_ptr[((size_t)y * w + xp) * 4 + c];
                 float lap = 4.0f * center - (up + down + left + right);
                 img[o + c] = clamp8(center + amount * lap);
             }
         }
     });
+}
+
+// Cached per-thread scratch memory for the Lanczos path. Recomputing the tap
+// tables and reallocating tens of megabytes every frame was the main source
+// of stutter when a software upscaler was active.
+struct LanczosCache {
+    int sw = -1, sh = -1, dw = -1, dh = -1;
+    std::vector<Tap> xt, yt;
+    std::vector<float> tmp;
+    std::vector<uint8_t> sharpen_copy;
+};
+
+LanczosCache& lanczos_cache() {
+    static thread_local LanczosCache c;
+    return c;
 }
 
 } // namespace
@@ -110,11 +130,18 @@ void upscale_lanczos3(const uint8_t* src, int sw, int sh,
                       uint8_t* dst, int dw, int dh, float sharpen) {
     if (!src || !dst || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
 
-    std::vector<Tap> xt((size_t)dw * 6), yt((size_t)dh * 6);
-    for (int x = 0; x < dw; x++) compute_taps_for(x, sw, dw, &xt[(size_t)x * 6]);
-    for (int y = 0; y < dh; y++) compute_taps_for(y, sh, dh, &yt[(size_t)y * 6]);
-
-    std::vector<float> tmp((size_t)dw * sh * 4);
+    LanczosCache& cache = lanczos_cache();
+    if (cache.sw != sw || cache.sh != sh || cache.dw != dw || cache.dh != dh) {
+        cache.sw = sw; cache.sh = sh; cache.dw = dw; cache.dh = dh;
+        cache.xt.resize((size_t)dw * 6);
+        cache.yt.resize((size_t)dh * 6);
+        for (int x = 0; x < dw; x++) compute_taps_for(x, sw, dw, &cache.xt[(size_t)x * 6]);
+        for (int y = 0; y < dh; y++) compute_taps_for(y, sh, dh, &cache.yt[(size_t)y * 6]);
+        cache.tmp.resize((size_t)dw * sh * 4);
+    }
+    const std::vector<Tap>& xt = cache.xt;
+    const std::vector<Tap>& yt = cache.yt;
+    std::vector<float>& tmp = cache.tmp;
 
     // Horizontal pass: src (sw x sh) -> tmp (dw x sh), float.
     parallel_rows(0, sh, [&](int y) {
@@ -149,5 +176,5 @@ void upscale_lanczos3(const uint8_t* src, int sw, int sh,
         }
     });
 
-    sharpen_rgba(dst, dw, dh, sharpen);
+    sharpen_rgba(dst, dw, dh, sharpen, cache.sharpen_copy);
 }
