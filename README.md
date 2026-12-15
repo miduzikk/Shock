@@ -21,10 +21,8 @@ After a lot of time, this player now supports many other optical media formats!
 </table>
 
 # Info
-Created with ImGui and SDL2.
-
-I'm targeting to create the first open-source and non-commercial DVD-Video player that can run every single disc without any bugs.
-For now, this player can draw menus, subpictures (subtitles), execute every DVD VM instruction and more more more.
+Created with ImGui and SDL2. \
+Supports DVD-Video (~90% compatibility with discs) and CD+G (100%).
 
 # AI warning
 I wrote this README without AI, every specification from specifications/ folder converted to text by me, thanks http://www.mpucoder.com/DVD/
