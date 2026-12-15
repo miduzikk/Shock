@@ -327,6 +327,38 @@ bool DVD_Drive::mount_folder(const std::string& path, bool preserve_iso) {
         return false;
     }
 
+    // Accept either the VIDEO_TS folder itself or a disc root that contains
+    // VIDEO_TS (and typically AUDIO_TS). If there are no DVD files directly in
+    // the chosen folder, descend into a nested VIDEO_TS directory.
+    auto has_dvd_files = [](const std::filesystem::path& dir) -> bool {
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+            if (ec || !e.is_regular_file()) continue;
+            std::string ext = e.path().extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), ::toupper);
+            if (ext == ".IFO" || ext == ".VOB" || ext == ".BUP") return true;
+        }
+        return false;
+    };
+    if (!has_dvd_files(video_ts_path)) {
+        std::filesystem::path nested = video_ts_path / "VIDEO_TS";
+        if (std::filesystem::is_directory(nested)) {
+            video_ts_path = nested;
+        } else {
+            std::error_code ec;
+            for (const auto& e : std::filesystem::directory_iterator(video_ts_path, ec)) {
+                if (ec || !e.is_directory()) continue;
+                std::string name = e.path().filename().string();
+                std::string lower = name;
+                std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+                if (lower == "video_ts") { video_ts_path = e.path(); break; }
+            }
+        }
+        if (video_ts_path.filename() == "VIDEO_TS" ||
+            video_ts_path.filename().string() == "video_ts")
+            log_to_informer("Found nested VIDEO_TS folder: " + video_ts_path.string());
+    }
+
     log_to_informer("Mounting VIDEO_TS folder: " + video_ts_path.string());
     build_sector_layout();
 

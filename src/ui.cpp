@@ -27,7 +27,7 @@ static void save_enh_settings(const UI_Context& ctx) {
     std::filesystem::create_directories("saves");
     FILE* f = std::fopen("saves/enhancements.cfg", "w");
     if (!f) return;
-    std::fprintf(f, "upscaler2=%d\n", ctx.enh_mode);
+    std::fprintf(f, "upscaler3=%d\n", ctx.enh_mode);
     std::fprintf(f, "sharpness=%.3f\n", ctx.enh_sharpness);
     std::fprintf(f, "scale=%d\n", ctx.enh_scale);
     std::fprintf(f, "open=%d\n", ctx.show_enhancements ? 1 : 0);
@@ -39,25 +39,31 @@ static void load_enh_settings(UI_Context& ctx) {
     FILE* f = std::fopen("saves/enhancements.cfg", "r");
     if (!f) return;
     char line[128];
-    bool have_new_mode = false;
-    int  old_mode = -1;
+    bool have_v3 = false;
+    int  old_v2 = -1;
+    int  old_v1 = -1;
     while (std::fgets(line, sizeof(line), f)) {
         int i = 0;
         float v = 0.0f;
-        if (std::sscanf(line, "upscaler2=%d", &i) == 1) {
+        if (std::sscanf(line, "upscaler3=%d", &i) == 1) {
             ctx.enh_mode = std::clamp(i, 0, 4);
-            have_new_mode = true;
+            have_v3 = true;
         }
-        else if (std::sscanf(line, "upscaler=%d", &i) == 1) old_mode = i;
+        else if (std::sscanf(line, "upscaler2=%d", &i) == 1) old_v2 = std::clamp(i, 0, 4);
+        else if (std::sscanf(line, "upscaler=%d", &i) == 1) old_v1 = i;
         else if (std::sscanf(line, "sharpness=%f", &v) == 1) ctx.enh_sharpness = std::clamp(v, 0.0f, 1.0f);
         else if (std::sscanf(line, "scale=%d", &i) == 1) ctx.enh_scale = std::clamp(i, 1, 4);
         else if (std::sscanf(line, "open=%d", &i) == 1) ctx.show_enhancements = (i != 0);
         else if (std::sscanf(line, "realism=%d", &i) == 1) ctx.realism_mode = (i != 0);
     }
     std::fclose(f);
-    // Migrate the old CPU-only scheme: any enabled CPU mode becomes the
-    // zero-cost hardware path, which is what fixes the heavy per-frame lag.
-    if (!have_new_mode && old_mode >= 0) ctx.enh_mode = (old_mode == 0) ? 0 : 1;
+    // Migrate older configs. The previous default was mode 1 (hardware/best);
+    // route that (and any pre-v1.1 enabled setting) to the new default,
+    // Nearest neighbor (4), so the crisp mode is actually the default.
+    if (!have_v3) {
+        if (old_v2 >= 0) ctx.enh_mode = (old_v2 == 0) ? 0 : (old_v2 == 1 ? 4 : old_v2);
+        else if (old_v1 >= 0) ctx.enh_mode = (old_v1 == 0) ? 0 : 4;
+    }
 }
 
 void ui_init(UI_Context& ctx) {
@@ -396,6 +402,22 @@ static void player_stop(UI_Context& ctx) {
     if (ctx.pl_scanner) { delete ctx.pl_scanner; ctx.pl_scanner = nullptr; }
 }
 
+// Pause/resume DVD playback. The SDL audio device is paused too so the queued
+// soundtrack does not keep running while the picture is frozen (which would
+// desynchronise audio and video after resume).
+static void player_set_paused(UI_Context& ctx, bool paused) {
+    if (!ctx.pl_active) return;
+    ctx.pl_paused = paused;
+    if (ctx.pl_audio_ready && ctx.bv_audio_dev)
+        SDL_PauseAudioDevice((SDL_AudioDeviceID)ctx.bv_audio_dev, paused ? 1 : 0);
+    // Don't feed the whole pause duration into the playback clock on resume.
+    if (!paused) ctx.pl_last_real = ImGui::GetTime();
+}
+
+static void player_toggle_paused(UI_Context& ctx) {
+    if (ctx.pl_active) player_set_paused(ctx, !ctx.pl_paused);
+}
+
 // ---------------------------------------------------------------------------
 // CD+G playback
 // ---------------------------------------------------------------------------
@@ -457,6 +479,7 @@ static SDL_AudioDeviceID cdg_audio_device(UI_Context& ctx) {
 
 static void cdg_stop(UI_Context& ctx) {
     ctx.cdg_active = false;
+    ctx.cdg_paused = false;
     ctx.cdg_audio_dec.close();
     if (ctx.cdg_audio_dev) {
         SDL_CloseAudioDevice((SDL_AudioDeviceID)ctx.cdg_audio_dev);
@@ -514,6 +537,7 @@ static bool cdg_start(UI_Context& ctx, const std::string& cdg_path) {
     ctx.cdg_audio_eof = false;
     ctx.cdg_time = 0.0;
     ctx.cdg_dirty = true;
+    ctx.cdg_paused = false;
     ctx.cdg_active = true;
     ctx.disc_name.clear();
 
@@ -524,8 +548,20 @@ static bool cdg_start(UI_Context& ctx, const std::string& cdg_path) {
     return true;
 }
 
+static void cdg_set_paused(UI_Context& ctx, bool paused) {
+    if (!ctx.cdg_active) return;
+    ctx.cdg_paused = paused;
+    if (ctx.cdg_audio_dev)
+        SDL_PauseAudioDevice((SDL_AudioDeviceID)ctx.cdg_audio_dev, paused ? 1 : 0);
+}
+
+static void cdg_toggle_paused(UI_Context& ctx) {
+    if (ctx.cdg_active) cdg_set_paused(ctx, !ctx.cdg_paused);
+}
+
 static void cdg_tick(UI_Context& ctx) {
     if (!ctx.cdg_active) return;
+    if (ctx.cdg_paused) return;
     SDL_AudioDeviceID dev = (SDL_AudioDeviceID)ctx.cdg_audio_dev;
     const double bytes_per_sec = 48000.0 * 2.0 * 2.0;
 
@@ -1171,6 +1207,8 @@ static void player_start(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                          DVD_VM& vm, std::vector<std::string>& logs) {
     cdg_stop(ctx);
     player_stop(ctx);
+    if (ctx.bv_audio_dev)
+        SDL_PauseAudioDevice((SDL_AudioDeviceID)ctx.bv_audio_dev, 0);
     vm.reset();
     logs.push_back("[PLAYER] Starting runtime...");
 
@@ -1220,6 +1258,18 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                         DVD_VM& vm, double now) {
     if (!ctx.pl_active) return;
 
+    // Paused: freeze video, audio (device paused by player_set_paused) and any
+    // pending Realism-mode transition so nothing advances while stopped.
+    if (ctx.pl_paused) {
+        if (ctx.pl_nav_pending) {
+            double ref = (ctx.pl_last_real > 0.0) ? ctx.pl_last_real : now;
+            double pdt = now - ref;
+            if (pdt > 0.0) ctx.pl_nav_delay_until += pdt;
+        }
+        ctx.pl_last_real = now;
+        return;
+    }
+
     // Clear a transient action highlight once its minimum display time ends
     // (only relevant for non-navigating buttons).
     if (ctx.pl_action_button >= 0 && !ctx.pl_nav_pending &&
@@ -1244,7 +1294,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
         return;
     }
 
-    if (ctx.pl_paused || !ctx.pl_video_ready) return;
+    if (!ctx.pl_video_ready) return;
 
     int64_t bound = (ctx.pl_cell_end > ctx.pl_cell_start) ? ctx.pl_cell_end : -1;
 
@@ -1713,8 +1763,7 @@ static void player_draw(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
         if (ImGui::IsKeyPressed(ImGuiKey_UpArrow))    player_move_highlight(ctx, vm, 0, -1);
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow))  player_move_highlight(ctx, vm, 0, 1);
         if (ImGui::IsKeyPressed(ImGuiKey_Enter) ||
-            ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) ||
-            ImGui::IsKeyPressed(ImGuiKey_Space)) {
+            ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
             player_activate(ctx, drive, parser, vm, logs);
         }
         for (int n = 0; n < 9; n++) {
@@ -2318,6 +2367,12 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
     // Keep long PNG exports responsive: do a little work every frame.
     process_export_job(ctx, drive, 4);
 
+    // Space toggles pause for both DVD and CD+G playback (works for menus too).
+    if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Space)) {
+        if (ctx.cdg_active) cdg_toggle_paused(ctx);
+        else if (ctx.pl_active) player_toggle_paused(ctx);
+    }
+
     // Player surface runs behind all tool windows.
     if (ctx.cdg_active) {
         cdg_tick(ctx);
@@ -2382,11 +2437,19 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
         }
 
         if (ImGui::BeginMenu("Player")) {
-            if (ImGui::MenuItem(ctx.pl_paused ? "Play" : "Pause")) {
-                if (ctx.pl_active) ctx.pl_paused = !ctx.pl_paused;
+            bool media_active = ctx.pl_active || ctx.cdg_active;
+            bool media_paused = ctx.cdg_active ? ctx.cdg_paused : ctx.pl_paused;
+            if (ImGui::MenuItem(media_paused ? "Play" : "Pause", "Space", false, media_active)) {
+                if (ctx.cdg_active) cdg_toggle_paused(ctx);
+                else player_toggle_paused(ctx);
             }
-            if (ImGui::MenuItem("Restart", nullptr)) {
-                player_start(ctx, drive, parser, vm, ctx.informer_logs);
+            if (ImGui::MenuItem("Restart", nullptr, false, media_active)) {
+                if (ctx.cdg_active) {
+                    std::string p = ctx.cdg_path;
+                    cdg_start(ctx, p);
+                } else {
+                    player_start(ctx, drive, parser, vm, ctx.informer_logs);
+                }
             }
             if (ImGui::MenuItem("Stop", nullptr, false, ctx.pl_active || ctx.cdg_active)) {
                 if (ctx.cdg_active) cdg_stop(ctx);
@@ -2560,7 +2623,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             if (ImGui::Button("Play this PGC")) {
                 player_stop(ctx);
                 ctx.pl_active = true;
-                ctx.pl_paused = false;
+                player_set_paused(ctx, false);
                 ctx.pl_highlight = -1;
                 if (!player_enter_pgc(ctx, drive, parser, vm,
                                       &ctx.pgc_entries[ctx.pgc_selected_index],
@@ -2570,7 +2633,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             }
             ImGui::SameLine();
             if (ImGui::Button(ctx.pl_paused ? "Resume" : "Pause")) {
-                if (ctx.pl_active) ctx.pl_paused = !ctx.pl_paused;
+                player_toggle_paused(ctx);
             }
             char lang[3] = { (char)((e.language_code >> 8) & 0xFF), (char)(e.language_code & 0xFF), 0 };
             if (e.language_code) ImGui::Text("Language: %s", lang);

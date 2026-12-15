@@ -97,7 +97,7 @@ struct UI_Context {
     bool show_clut_viewer = false;
     bool window_fullscreen = false;
     bool realism_mode = false;   // simulate disc seek/read latency on dumps
-    int   enh_mode = 1;          // 0=off, 1=GPU best, 2=bilinear CPU, 3=lanczos CPU, 4=GPU nearest
+    int   enh_mode = 4;          // 0=off, 1=GPU best, 2=bilinear CPU, 3=lanczos CPU, 4=GPU nearest (default)
     float enh_sharpness = 0.35f;
     int   enh_scale = 2;
     bool  pl_enh_dirty = true;
@@ -230,6 +230,7 @@ struct UI_Context {
 
     // ---- CD+G playback -----------------------------------------------------
     bool        cdg_active = false;
+    bool        cdg_paused = false;
     std::string cdg_path;
     std::string cdg_audio_path;
     CDG_Decoder cdg_decoder;
