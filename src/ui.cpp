@@ -228,6 +228,15 @@ static void upload_rgba_texture(SDL_Renderer* renderer, SDL_Texture*& tex,
     if (tex) SDL_UpdateTexture(tex, nullptr, rgba, w * 4);
 }
 
+// Map the selected enhancement mode to an SDL texture filtering mode. This is
+// what makes the "Nearest neighbor" option actually crisp: both the DVD player
+// texture and the CD+G texture must use it, not a hardcoded smooth filter.
+static SDL_ScaleMode enh_texture_scale_mode(const UI_Context& ctx) {
+    if (ctx.enh_mode == 1) return SDL_ScaleModeBest;
+    if (ctx.enh_mode == 4) return SDL_ScaleModeNearest;
+    return SDL_ScaleModeLinear;
+}
+
 // Lazily open an SDL audio device in queue mode (48000 Hz, S16, stereo).
 static SDL_AudioDeviceID audio_preview_device(UI_Context& ctx) {
     if (ctx.bv_audio_dev) return (SDL_AudioDeviceID)ctx.bv_audio_dev;
@@ -552,7 +561,7 @@ static void cdg_tick(UI_Context& ctx) {
                             CDG_Decoder::VIEW_W, CDG_Decoder::VIEW_H,
                             ctx.cdg_rgba.data());
         if (ctx.cdg_texture)
-            SDL_SetTextureScaleMode(ctx.cdg_texture, SDL_ScaleModeBest);
+            SDL_SetTextureScaleMode(ctx.cdg_texture, enh_texture_scale_mode(ctx));
         ctx.cdg_dirty = false;
     }
 }
@@ -698,12 +707,8 @@ static void player_compose_and_upload(UI_Context& ctx) {
     }
     upload_rgba_texture(ctx.sdl_renderer, ctx.pl_texture, ctx.pl_tex_w,
                         ctx.pl_tex_h, up_w, up_h, upload_src);
-    if (ctx.pl_texture) {
-        SDL_ScaleMode mode = SDL_ScaleModeLinear;
-        if (ctx.enh_mode == 1) mode = SDL_ScaleModeBest;
-        else if (ctx.enh_mode == 4) mode = SDL_ScaleModeNearest;
-        SDL_SetTextureScaleMode(ctx.pl_texture, mode);
-    }
+    if (ctx.pl_texture)
+        SDL_SetTextureScaleMode(ctx.pl_texture, enh_texture_scale_mode(ctx));
     ctx.pl_enh_dirty = false;
 }
 
