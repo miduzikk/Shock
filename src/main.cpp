@@ -48,7 +48,7 @@ int main(int argc, char* argv[]) {
     }
 
     SDL_Window* window = SDL_CreateWindow(
-        "Shock v1.1.1",
+        "Shock v1.2",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         800, 600, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE
     );
@@ -103,7 +103,7 @@ int main(int argc, char* argv[]) {
 
         // update window header
         if (!ui_ctx.disc_name.empty()) {
-            std::string title = "Shock v1.1.1 - " + ui_ctx.disc_name;
+            std::string title = "Shock v1.2 - " + ui_ctx.disc_name;
             SDL_SetWindowTitle(window, title.c_str());
 
             // Resize the window to the disc's video resolution only once, when the
@@ -121,7 +121,7 @@ int main(int argc, char* argv[]) {
                 applied_h = ui_ctx.target_height;
             }
         } else {
-            SDL_SetWindowTitle(window, "Shock v1.1.1");
+            SDL_SetWindowTitle(window, "Shock v1.2");
         }
 
 
