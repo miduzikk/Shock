@@ -2091,7 +2091,19 @@ bool ui_open_folder_test(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
     return ctx.pl_active && ctx.pl_video_ready;
 }
 
+// Keep the Informer a rolling log so it can never grow without bound (which
+// used to leak memory as drives/players emitted messages non-stop).
+static void informer_trim(UI_Context& ctx) {
+    constexpr size_t kMaxInformerLines = 1000;
+    if (ctx.informer_logs.size() > kMaxInformerLines) {
+        size_t drop = ctx.informer_logs.size() - kMaxInformerLines;
+        ctx.informer_logs.erase(ctx.informer_logs.begin(),
+                                ctx.informer_logs.begin() + drop);
+    }
+}
+
 void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm) {
+    informer_trim(ctx);
     // Keep long PNG exports responsive: do a little work every frame.
     process_export_job(ctx, drive, 4);
 
@@ -2225,7 +2237,7 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
 
     if (ctx.show_about_window) {
         ImGui::Begin("About Shock", &ctx.show_about_window, ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::Text("Shock v1.1 - DVD-Video VM Accurate Emulator");
+        ImGui::Text("Shock v1.1.1 - DVD-Video VM Accurate Emulator");
         ImGui::Text("Built with C++, SDL2 and Dear ImGui");
         ImGui::Text("Created by miduzik, 2026");
         ImGui::Separator();

@@ -386,8 +386,6 @@ void DVD_Drive::build_sector_layout() {
 
 bool DVD_Drive::seek_to_lba(uint32_t target_lba) {
     if (!is_media_inserted || target_lba >= total_sectors) return false;
-    log_to_informer("Seek: Laser head moved to LBA " + std::to_string(target_lba));
-
     current_lba = target_lba;
     return true;
 }
