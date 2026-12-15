@@ -97,7 +97,7 @@ struct UI_Context {
     bool show_clut_viewer = false;
     bool window_fullscreen = false;
     bool realism_mode = false;   // simulate disc seek/read latency on dumps
-    int   enh_mode = 1;          // 0=off, 1=hardware GPU, 2=bilinear CPU, 3=lanczos3 CPU
+    int   enh_mode = 1;          // 0=off, 1=GPU best, 2=bilinear CPU, 3=lanczos CPU, 4=GPU nearest
     float enh_sharpness = 0.35f;
     int   enh_scale = 2;
     bool  pl_enh_dirty = true;

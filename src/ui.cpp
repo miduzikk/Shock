@@ -45,7 +45,7 @@ static void load_enh_settings(UI_Context& ctx) {
         int i = 0;
         float v = 0.0f;
         if (std::sscanf(line, "upscaler2=%d", &i) == 1) {
-            ctx.enh_mode = std::clamp(i, 0, 3);
+            ctx.enh_mode = std::clamp(i, 0, 4);
             have_new_mode = true;
         }
         else if (std::sscanf(line, "upscaler=%d", &i) == 1) old_mode = i;
@@ -585,18 +585,6 @@ static void cdg_draw(UI_Context& ctx) {
         ImGui::Dummy(ImVec2(w, h));
     }
 
-    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 16.0f, vp->Pos.y + 32.0f));
-    ImGui::BeginGroup();
-    ImGui::TextColored(ImVec4(1, 1, 1, 1), "CD+G: %s",
-                       std::filesystem::path(ctx.cdg_path).filename().string().c_str());
-    ImGui::TextDisabled("audio: %s | %02d:%05.2f | frames: %zu%s",
-                        std::filesystem::path(ctx.cdg_audio_path).filename().string().c_str(),
-                        (int)(ctx.cdg_time / 60.0),
-                        ctx.cdg_time - (int)(ctx.cdg_time / 60.0) * 60.0,
-                        ctx.cdg_decoder.current_packet(),
-                        ctx.cdg_audio_eof ? " | EOF" : "");
-    ImGui::EndGroup();
-
     ImGui::End();
 }
 
@@ -711,8 +699,10 @@ static void player_compose_and_upload(UI_Context& ctx) {
     upload_rgba_texture(ctx.sdl_renderer, ctx.pl_texture, ctx.pl_tex_w,
                         ctx.pl_tex_h, up_w, up_h, upload_src);
     if (ctx.pl_texture) {
-        SDL_SetTextureScaleMode(ctx.pl_texture,
-            ctx.enh_mode == 1 ? SDL_ScaleModeBest : SDL_ScaleModeLinear);
+        SDL_ScaleMode mode = SDL_ScaleModeLinear;
+        if (ctx.enh_mode == 1) mode = SDL_ScaleModeBest;
+        else if (ctx.enh_mode == 4) mode = SDL_ScaleModeNearest;
+        SDL_SetTextureScaleMode(ctx.pl_texture, mode);
     }
     ctx.pl_enh_dirty = false;
 }
@@ -3807,15 +3797,20 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
         const char* modes[] = { "Off",
                                 "Hardware / GPU (fast, recommended)",
                                 "Bilinear (CPU)",
-                                "Lanczos3 + sharpening (CPU, quality)" };
+                                "Lanczos3 + sharpening (CPU, quality)",
+                                "Nearest neighbor (GPU, crisp / no blur)" };
         if (ImGui::Combo("Upscaler", &ctx.enh_mode, modes, IM_ARRAYSIZE(modes))) {
-            ctx.enh_mode = std::clamp(ctx.enh_mode, 0, 3);
+            ctx.enh_mode = std::clamp(ctx.enh_mode, 0, 4);
             ctx.pl_enh_dirty = true;
             save_enh_settings(ctx);
         }
         if (ctx.enh_mode == 1) {
             ImGui::TextDisabled("Native frame is scaled by the GPU during the final blit.");
             ImGui::TextDisabled("No per-frame CPU work; the smooth path.");
+        }
+        if (ctx.enh_mode == 4) {
+            ImGui::TextDisabled("Nearest neighbor: crisp pixels, no filtering or blur.");
+            ImGui::TextDisabled("Also GPU-based, with no per-frame CPU work.");
         }
         if (ctx.enh_mode == 2 || ctx.enh_mode == 3) {
             if (ImGui::SliderFloat("Sharpening", &ctx.enh_sharpness, 0.0f, 1.0f, "%.2f")) {
