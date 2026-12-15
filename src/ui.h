@@ -9,6 +9,7 @@ struct SDL_Texture;
 #include "spu_parser.h"
 #include "video_decoder.h"
 #include "audio_decoder.h"
+#include "cdg_decoder.h"
 
 class DVD_Drive;
 class DVD_Parser;
@@ -226,6 +227,23 @@ struct UI_Context {
     bool        pl_nav_pending = false;
     double      pl_nav_delay_until = 0.0;
     VM_ExecResult pl_pending_nav;
+
+    // ---- CD+G playback -----------------------------------------------------
+    bool        cdg_active = false;
+    std::string cdg_path;
+    std::string cdg_audio_path;
+    CDG_Decoder cdg_decoder;
+    MPEG_Audio_Decoder cdg_audio_dec;
+    uint32_t    cdg_audio_dev = 0;         // dedicated SDL_AudioDeviceID
+    size_t      cdg_audio_queued = 0;      // bytes queued since base
+    double      cdg_audio_base = 0.0;      // media time of queued base (sec)
+    bool        cdg_audio_eof = false;
+    bool        cdg_dirty = true;
+    double      cdg_time = 0.0;
+    SDL_Texture* cdg_texture = nullptr;
+    int         cdg_tex_w = 0;
+    int         cdg_tex_h = 0;
+    std::vector<uint8_t> cdg_rgba;
 };
 
 void ui_init(UI_Context& ctx);

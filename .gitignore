@@ -13,3 +13,6 @@ Shock-win64.exe
 saves/
 imgui.ini
 *.log
+
+# local test media
+testFilesPLEASE_DO_GITIGNORE!!!/

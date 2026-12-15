@@ -1,0 +1,97 @@
+# CD+G (Compact Disc + Graphics) Technical Specification for Implementation
+
+## 1. Overview & Timing
+- **Stream Structure**: A `.cdg` file is a raw sequential binary stream of **24-byte packets** (representing deinterleaved R–W subchannel data from Red Book CD sectors).
+- **Playback Rate**: **300 packets per second** (75 CD sectors/sec × 4 packets/sector = 7,200 bytes/sec).
+- **Synchronization**: Packets have no embedded timestamps. Packet index $N$ corresponds to playback time $t = N / 300.0$ seconds. Sync graphics directly to the audio playback clock (`target_packet = static_cast<size_t>(audio_pts_sec * 300.0)`).
+
+## 2. Display & Color Model
+- **Full Framebuffer Resolution**: **300 × 216 pixels** (50 columns × 18 rows of 6×12 tiles).
+- **Visible Safe Area**: **288 × 192 pixels**, centered inside the full buffer:
+  - Visible X range: `[6, 293]` (columns `1` to `48`).
+  - Visible Y range: `[12, 203]` (rows `1` to `16`).
+  - Border area: `x < 6`, `x >= 294`, `y < 12`, `y >= 204` (outer 1-tile ring around the visible area).
+- **Pixel Storage**: Maintain a `uint8_t framebuffer[216][300]` storing 4-bit palette indices (`0..15`), plus a 16-entry RGBA8888 palette `uint32_t palette[16]`. Convert indexed pixels to RGBA8888 texture using `palette[index]` when uploading to SDL2/GPU.
+- **Scroll Offsets**: Maintain `h_offset` (`0..5`) and `v_offset` (`0..11`) for sub-tile smooth scrolling. When rendering the visible `288 × 192` window to screen, sample `framebuffer[y + 12 + v_offset][x + 6 + h_offset]` (or render the full `300 × 216` shifted by `(-h_offset, -v_offset)`).
+
+## 3. 24-Byte Packet Layout
+Every byte in a `.cdg` packet uses only its **lower 6 bits** (`byte & 0x3F`). Upper 2 bits (`0xC0`, P & Q subchannels) must be masked off.
+
+| Offset | Size | Field | Mask / Notes |
+| :--- | :--- | :--- | :--- |
+| `0` | 1 | `command` | Check `(packet[0] & 0x3F) == 0x09` (TV Graphics mode). Ignore all other packets (e.g., `0x00` NOP padding), but still advance packet counter. |
+| `1` | 1 | `instruction` | `packet[1] & 0x3F` (Opcode). |
+| `2..3` | 2 | `parityQ` | Error correction codes (ignore in `.cdg` files). |
+| `4..19` | 16 | `data[0..15]` | Payload (`packet[4 + i] & 0x3F`). |
+| `20..23`| 4 | `parityP` | Error correction codes (ignore in `.cdg` files). |
+
+## 4. Instruction Set (`instruction = packet[1] & 0x3F`)
+
+### `1` (`0x01`) — Memory Preset
+Clears the entire `300 × 216` framebuffer to a single color index and resets scroll offsets (`h_offset = 0`, `v_offset = 0`).
+- `color = data[0] & 0x0F`
+- `repeat = data[1] & 0x0F` (Sent 16 times consecutively on disc for error resilience; **if `repeat != 0`, skip execution** as an optimization).
+- Action: Fill all `300 × 216` pixels with `color`.
+
+### `2` (`0x02`) — Border Preset
+Fills only the border region (`x < 6 || x >= 294 || y < 12 || y >= 204`) with a single color index.
+- `color = data[0] & 0x0F`
+- Action: Set all border pixels in `framebuffer` to `color`.
+
+### `6` (`0x06`) — Tile Block (Normal) & `38` (`0x26`) — Tile Block (XOR)
+Draws a **6 × 12 pixel** tile at grid coordinates `(col, row)`.
+- `color0 = data[0] & 0x0F` (color for `0` bits)
+- `color1 = data[1] & 0x0F` (color for `1` bits)
+- `row = data[2] & 0x1F` (valid range `0..17`; pixel `base_y = row * 12`)
+- `col = data[3] & 0x3F` (valid range `0..49`; pixel `base_x = col * 6`)
+- `tile_pixels[0..11] = data[4..15]` (12 rows of 6 pixels each).
+- **Bounds check**: If `row > 17 || col > 49`, ignore packet.
+- **Bit order**: For `dy = 0..11` and `dx = 0..5`:
+  - `bit = (data[4 + dy] >> (5 - dx)) & 0x01` (MSB bit 5 is leftmost pixel `dx=0`, LSB bit 0 is rightmost pixel `dx=5`).
+  - `c = bit ? color1 : color0`
+  - **If `instruction == 6` (Normal)**: `framebuffer[base_y + dy][base_x + dx] = c`
+  - **If `instruction == 38` (XOR)**: `framebuffer[base_y + dy][base_x + dx] ^= c`
+
+### `20` (`0x14`) — Scroll Preset & `24` (`0x18`) — Scroll Copy
+Shifts the entire `300 × 216` framebuffer horizontally by 1 tile (6 pixels) and/or vertically by 1 tile (12 pixels), and updates sub-tile offsets.
+- `color = data[0] & 0x0F` (used only in `Scroll Preset` to fill vacated border strips).
+- `h_cmd = (data[1] & 0x30) >> 4`:
+  - `0`: Don't scroll horizontally
+  - `1`: Scroll right by 6 pixels (shift pixels `x -> x + 6`)
+  - `2`: Scroll left by 6 pixels (shift pixels `x -> x - 6`)
+- `h_offset = data[1] & 0x07` (clamp/mask to `0..5`).
+- `v_cmd = (data[2] & 0x30) >> 4`:
+  - `0`: Don't scroll vertically
+  - `1`: Scroll down by 12 pixels (shift pixels `y -> y + 12`)
+  - `2`: Scroll up by 12 pixels (shift pixels `y -> y - 12`)
+- `v_offset = data[2] & 0x0F` (clamp/mask to `0..11`).
+- **Vacated 6-pixel columns / 12-pixel rows**:
+  - **Instruction `20` (Scroll Preset)**: Fill vacated strips with `color`.
+  - **Instruction `24` (Scroll Copy)**: Wrap shifted pixels around from the opposite edge (circular buffer shift).
+
+### `28` (`0x1C`) — Define Transparent Color
+Sets which palette index (`0..15`) should be treated as transparent (alpha = `0x00`) when compositing CD+G graphics over external video/backgrounds.
+- `transparent_color = data[0] & 0x0F`
+- Note: For standalone playback without background video, render all palette entries with alpha `0xFF` (opaque).
+
+### `30` (`0x1E`) — Load Color Table Low (Indices `0..7`) & `31` (`0x1F`) — Load Color Table High (Indices `8..15`)
+Updates 8 entries of the 16-color RGB444 palette.
+- `offset = (instruction == 30) ? 0 : 8`
+- For `i = 0..7`:
+  - `b0 = data[2 * i] & 0x3F`
+  - `b1 = data[2 * i + 1] & 0x3F`
+  - `r4 = (b0 & 0x3C) >> 2` (4-bit Red, `0..15`)
+  - `g4 = ((b0 & 0x03) << 2) | ((b1 & 0x30) >> 4)` (4-bit Green, `0..15`)
+  - `b4 = b1 & 0x0F` (4-bit Blue, `0..15`)
+  - Scale to 8-bit RGB: `R = r4 * 17`, `G = g4 * 17`, `B = b4 * 17` (`0x00..0xFF`).
+  - Store `palette[offset + i] = pack_rgba(R, G, B, 0xFF)`.
+
+## 5. Raw Disc Subchannel Extraction (Optional `.bin` + `.sub` / Drive Support)
+When reading raw CD sectors (2352 bytes main data + 96 bytes R–W subchannel data per sector):
+1. Each 96-byte subchannel block splits into **4 raw 24-byte packets**.
+2. Raw subchannel packets on disc are **interleaved** across 8 packets and contain Q/P parity. Before passing to the `.cdg` decoder above, run standard R–W deinterleaving (applying the 24-byte CD+G deinterleave offset table across consecutive packets) and mask each byte with `0x3F`.
+
+## 6. Integration Checklist
+1. **Input Detection**: When opening an audio file (`.mp3`, `.ogg`, `.wav`, `.flac`), check for a sibling `.cdg` file with the same base filename (case-insensitive, e.g., `song.mp3` -> `song.cdg`), or allow opening `.cdg` directly (auto-locating matching audio).
+2. **Seeking**: On audio seek backward, reset `framebuffer` to 0, reset `current_packet = 0`, and fast-forward decode packets from `0` up to `target_packet` (required because CD+G is stateful/incremental). On seek forward, decode from `current_packet` to `target_packet`.
+3. **Rendering**: Maintain a dirty flag; only convert `framebuffer[216][300]` to RGBA and call `SDL_UpdateTexture` when at least one packet modified the state during the frame. Preserve 4:3 aspect ratio (`288:192` = `3:2` pixel grid displayed at `4:3` PAR, or `300:216` cropped to visible `288×192` inside the border).

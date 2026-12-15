@@ -40,7 +40,7 @@ CXXFLAGS := -Wall -Wextra $(OPT) -std=c++20 $(OPENMP) -Isrc -Ithirdparty \
 LIBS := $(SDL_LIBS) $(PLATFORM_LIBS) $(FFMPEG_LIBS)
 
 SRCS := src/main.cpp src/ui.cpp src/drive.cpp src/parser.cpp src/vm.cpp \
-        src/vob_parser.cpp src/spu_parser.cpp src/png_writer.cpp \
+        src/vob_parser.cpp src/spu_parser.cpp src/png_writer.cpp src/cdg_decoder.cpp \
         src/video_decoder.cpp src/audio_decoder.cpp src/upscaler.cpp \
         thirdparty/imgui.cpp thirdparty/imgui_draw.cpp \
         thirdparty/imgui_widgets.cpp thirdparty/imgui_tables.cpp \

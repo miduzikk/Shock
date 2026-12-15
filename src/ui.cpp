@@ -9,6 +9,7 @@
 #include "portable-file-dialogs.h"
 #include <SDL2/SDL.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -384,6 +385,219 @@ static void player_stop(UI_Context& ctx) {
     ctx.pl_has_pci = false;
     ctx.pl_status.clear();
     if (ctx.pl_scanner) { delete ctx.pl_scanner; ctx.pl_scanner = nullptr; }
+}
+
+// ---------------------------------------------------------------------------
+// CD+G playback
+// ---------------------------------------------------------------------------
+
+static std::string cdg_audio_extension_rank(const std::string& ext_lower) {
+    static const char* kPref[] = {
+        ".mp3", ".mpga", ".ogg", ".wav", ".flac",
+        ".m4a", ".aac", ".opus", ".mp2", ".mpa"
+    };
+    for (int i = 0; i < (int)(sizeof(kPref) / sizeof(kPref[0])); i++)
+        if (ext_lower == kPref[i]) return std::to_string(i);
+    return "999"; // any other sibling with the same basename
+}
+
+// Find an audio file next to `cdg_path` with the same base name but a
+// different extension (case-insensitive, extension itself irrelevant).
+static std::string find_cdg_audio(const std::string& cdg_path) {
+    namespace fs = std::filesystem;
+    fs::path p(cdg_path);
+    std::string stem = p.stem().string();
+    std::string stem_l;
+    for (char c : stem) stem_l += (char)std::tolower((unsigned char)c);
+
+    std::string best;
+    int best_rank = 1000;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(p.parent_path(), ec)) {
+        if (ec || !entry.is_regular_file()) continue;
+        fs::path ep = entry.path();
+        std::string base_l;
+        for (char c : ep.stem().string()) base_l += (char)std::tolower((unsigned char)c);
+        if (base_l != stem_l) continue;
+        std::string ext_l;
+        for (char c : ep.extension().string()) ext_l += (char)std::tolower((unsigned char)c);
+        if (ext_l == ".cdg") continue;
+        int rank = std::stoi(cdg_audio_extension_rank(ext_l));
+        if (rank < best_rank) { best_rank = rank; best = ep.string(); }
+    }
+    return best;
+}
+
+static SDL_AudioDeviceID cdg_audio_device(UI_Context& ctx) {
+    if (ctx.cdg_audio_dev) return (SDL_AudioDeviceID)ctx.cdg_audio_dev;
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 0;
+    }
+    SDL_AudioSpec want{};
+    want.freq = 48000;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = 1024;
+    want.callback = nullptr; // SDL_QueueAudio
+    SDL_AudioDeviceID dev = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
+    if (!dev) return 0;
+    SDL_PauseAudioDevice(dev, 0);
+    ctx.cdg_audio_dev = (uint32_t)dev;
+    return dev;
+}
+
+static void cdg_stop(UI_Context& ctx) {
+    ctx.cdg_active = false;
+    ctx.cdg_audio_dec.close();
+    if (ctx.cdg_audio_dev) {
+        SDL_CloseAudioDevice((SDL_AudioDeviceID)ctx.cdg_audio_dev);
+        ctx.cdg_audio_dev = 0;
+    }
+    if (ctx.cdg_texture) {
+        SDL_DestroyTexture(ctx.cdg_texture);
+        ctx.cdg_texture = nullptr;
+    }
+    ctx.cdg_tex_w = ctx.cdg_tex_h = 0;
+    ctx.cdg_rgba.clear();
+    ctx.cdg_audio_queued = 0;
+    ctx.cdg_audio_base = 0.0;
+    ctx.cdg_audio_eof = false;
+    ctx.cdg_time = 0.0;
+    ctx.cdg_dirty = true;
+    ctx.cdg_decoder.reset();
+}
+
+static bool cdg_start(UI_Context& ctx, const std::string& cdg_path) {
+    cdg_stop(ctx);
+    player_stop(ctx);
+
+    if (!ctx.cdg_decoder.load(cdg_path)) {
+        ctx.informer_logs.push_back("[CDG] Failed to load file: " + cdg_path);
+        return false;
+    }
+    std::string audio = find_cdg_audio(cdg_path);
+    if (audio.empty()) {
+        ctx.informer_logs.push_back(
+            "[CDG] No matching audio file (same basename) found next to " + cdg_path);
+        ctx.cdg_decoder.reset();
+        return false;
+    }
+    if (!ctx.cdg_audio_dec.open(audio, 48000, 2, -1) ||
+        !ctx.cdg_audio_dec.has_audio()) {
+        ctx.informer_logs.push_back("[CDG] Failed to open audio: " + audio);
+        ctx.cdg_audio_dec.close();
+        ctx.cdg_decoder.reset();
+        return false;
+    }
+    SDL_AudioDeviceID dev = cdg_audio_device(ctx);
+    if (!dev) {
+        ctx.informer_logs.push_back(std::string("[CDG] Audio device error: ") + SDL_GetError());
+        ctx.cdg_audio_dec.close();
+        ctx.cdg_decoder.reset();
+        return false;
+    }
+    SDL_ClearQueuedAudio(dev);
+
+    ctx.cdg_path = cdg_path;
+    ctx.cdg_audio_path = audio;
+    ctx.cdg_audio_queued = 0;
+    ctx.cdg_audio_base = 0.0;
+    ctx.cdg_audio_eof = false;
+    ctx.cdg_time = 0.0;
+    ctx.cdg_dirty = true;
+    ctx.cdg_active = true;
+    ctx.disc_name.clear();
+
+    std::filesystem::path pp(audio);
+    ctx.informer_logs.push_back("[CDG] Playing " +
+        std::filesystem::path(cdg_path).filename().string() +
+        " (audio: " + pp.filename().string() + ")");
+    return true;
+}
+
+static void cdg_tick(UI_Context& ctx) {
+    if (!ctx.cdg_active) return;
+    SDL_AudioDeviceID dev = (SDL_AudioDeviceID)ctx.cdg_audio_dev;
+    const double bytes_per_sec = 48000.0 * 2.0 * 2.0;
+
+    if (dev) {
+        if (!ctx.cdg_audio_eof) {
+            int guard = 0;
+            while (SDL_GetQueuedAudioSize(dev) < (Uint32)(bytes_per_sec * 0.6) &&
+                   guard++ < 64) {
+                Audio_Samples s;
+                if (!ctx.cdg_audio_dec.next_samples(s)) {
+                    ctx.cdg_audio_eof = true;
+                    break;
+                }
+                if (!s.pcm.empty() && s.sample_rate == 48000 && s.channels == 2) {
+                    SDL_QueueAudio(dev, s.pcm.data(), (Uint32)s.pcm.size());
+                    ctx.cdg_audio_queued += s.pcm.size();
+                }
+            }
+        }
+        Uint32 q = SDL_GetQueuedAudioSize(dev);
+        int64_t played_bytes = (int64_t)ctx.cdg_audio_queued - (int64_t)q;
+        if (played_bytes < 0) played_bytes = 0;
+        ctx.cdg_time = ctx.cdg_audio_base + (double)played_bytes / bytes_per_sec;
+    }
+
+    size_t target = (size_t)(ctx.cdg_time * 300.0);
+    bool changed = ctx.cdg_decoder.advance_to(target + 1);
+    if (changed || ctx.cdg_dirty || !ctx.cdg_texture) {
+        ctx.cdg_rgba.resize((size_t)CDG_Decoder::VIEW_W * CDG_Decoder::VIEW_H * 4);
+        ctx.cdg_decoder.to_rgba(ctx.cdg_rgba.data());
+        upload_rgba_texture(ctx.sdl_renderer, ctx.cdg_texture,
+                            ctx.cdg_tex_w, ctx.cdg_tex_h,
+                            CDG_Decoder::VIEW_W, CDG_Decoder::VIEW_H,
+                            ctx.cdg_rgba.data());
+        if (ctx.cdg_texture)
+            SDL_SetTextureScaleMode(ctx.cdg_texture, SDL_ScaleModeBest);
+        ctx.cdg_dirty = false;
+    }
+}
+
+static void cdg_draw(UI_Context& ctx) {
+    if (!ctx.cdg_active) return;
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->Pos);
+    ImGui::SetNextWindowSize(vp->Size);
+    ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+                             ImGuiWindowFlags_NoBringToFrontOnFocus |
+                             ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBackground;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##CDGSurface", nullptr, flags);
+    ImGui::PopStyleVar();
+
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    float ar = (float)CDG_Decoder::VIEW_W / (float)CDG_Decoder::VIEW_H;
+    float w = avail.x, h = w / ar;
+    if (h > avail.y) { h = avail.y; w = h * ar; }
+    ImVec2 img_pos(vp->Pos.x + (avail.x - w) * 0.5f,
+                   vp->Pos.y + (avail.y - h) * 0.5f);
+    ImGui::SetCursorScreenPos(img_pos);
+    if (ctx.cdg_texture) {
+        ImGui::Image((ImTextureID)(intptr_t)ctx.cdg_texture, ImVec2(w, h));
+    } else {
+        ImGui::GetWindowDrawList()->AddRectFilled(
+            img_pos, ImVec2(img_pos.x + w, img_pos.y + h), IM_COL32(0, 0, 0, 255));
+        ImGui::Dummy(ImVec2(w, h));
+    }
+
+    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 16.0f, vp->Pos.y + 32.0f));
+    ImGui::BeginGroup();
+    ImGui::TextColored(ImVec4(1, 1, 1, 1), "CD+G: %s",
+                       std::filesystem::path(ctx.cdg_path).filename().string().c_str());
+    ImGui::TextDisabled("audio: %s | %02d:%05.2f | frames: %zu%s",
+                        std::filesystem::path(ctx.cdg_audio_path).filename().string().c_str(),
+                        (int)(ctx.cdg_time / 60.0),
+                        ctx.cdg_time - (int)(ctx.cdg_time / 60.0) * 60.0,
+                        ctx.cdg_decoder.current_packet(),
+                        ctx.cdg_audio_eof ? " | EOF" : "");
+    ImGui::EndGroup();
+
+    ImGui::End();
 }
 
 static void player_render_spu(UI_Context& ctx, DVD_Drive& drive) {
@@ -960,6 +1174,7 @@ static bool player_enter_pgc(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
 
 static void player_start(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                          DVD_VM& vm, std::vector<std::string>& logs) {
+    cdg_stop(ctx);
     player_stop(ctx);
     vm.reset();
     logs.push_back("[PLAYER] Starting runtime...");
@@ -1780,6 +1995,7 @@ bool ui_player_smoke(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_
 static void ui_open_video_ts(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                              DVD_VM& vm, const std::string& folder,
                              bool preserve_iso = false, bool from_optical = false) {
+    cdg_stop(ctx);
     ctx.pl_is_dump = !from_optical;
     if (!drive.mount_folder(folder, preserve_iso)) {
         ctx.current_status = "Status: ERROR (Invalid DVD Folder)";
@@ -2108,8 +2324,13 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
     process_export_job(ctx, drive, 4);
 
     // Player surface runs behind all tool windows.
-    player_tick(ctx, drive, parser, vm, ImGui::GetTime());
-    player_draw(ctx, drive, parser, vm, ctx.informer_logs);
+    if (ctx.cdg_active) {
+        cdg_tick(ctx);
+        cdg_draw(ctx);
+    } else {
+        player_tick(ctx, drive, parser, vm, ImGui::GetTime());
+        player_draw(ctx, drive, parser, vm, ctx.informer_logs);
+    }
 
     // main menu (hidden in fullscreen)
     if (!ctx.window_fullscreen && ImGui::BeginMainMenuBar()) {
@@ -2148,6 +2369,16 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                     ctx.informer_logs.push_back("[UI] Folder selection canceled by user.");
                 }
             }
+            if (ImGui::MenuItem("Open CDG...", nullptr, false, true)) {
+                auto sel = pfd::open_file("Select CD+G file", ".",
+                                          { "CD+G", "*.cdg *.CDG" }).result();
+                if (!sel.empty()) {
+                    ctx.informer_logs.push_back("[UI] Opening CD+G: " + sel[0]);
+                    cdg_start(ctx, sel[0]);
+                } else {
+                    ctx.informer_logs.push_back("[UI] CD+G selection canceled by user.");
+                }
+            }
             ImGui::Separator();
             if (ImGui::MenuItem("Exit", "Alt+F4")) {
                 ctx.should_close = true;
@@ -2162,8 +2393,9 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             if (ImGui::MenuItem("Restart", nullptr)) {
                 player_start(ctx, drive, parser, vm, ctx.informer_logs);
             }
-            if (ImGui::MenuItem("Stop", nullptr, false, ctx.pl_active)) {
-                player_stop(ctx);
+            if (ImGui::MenuItem("Stop", nullptr, false, ctx.pl_active || ctx.cdg_active)) {
+                if (ctx.cdg_active) cdg_stop(ctx);
+                else player_stop(ctx);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Audio", nullptr, ctx.pl_audio)) {
@@ -2189,8 +2421,10 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                 ctx.pl_show_debug = !ctx.pl_show_debug;
             }
             ImGui::Separator();
-            ImGui::TextDisabled("%s", ctx.pl_active ? ctx.pl_status.c_str()
-                                                    : "No disc playing");
+            ImGui::TextDisabled("%s", ctx.cdg_active
+                                        ? "CD+G playing"
+                                        : (ctx.pl_active ? ctx.pl_status.c_str()
+                                                         : "No disc playing"));
             ImGui::EndMenu();
         }
 
