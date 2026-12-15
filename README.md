@@ -1,5 +1,10 @@
 # Shock
-Multi-platform DVD-Video emulator that NOT based on libdvdnav, libdvdread etc.
+Cross-platform optical disc media emulator (DVD-Video, CD+G) written from scratch without legacy libraries.
+
+
+~~Multi-platform DVD-Video emulator that NOT based on libdvdnav, libdvdread etc.~~ \
+After a lot of time, this player now supports many other optical media formats!
+
 
 # Current progress
 <table>
