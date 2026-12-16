@@ -231,6 +231,7 @@ struct UI_Context {
     // ---- CD+G playback -----------------------------------------------------
     bool        cdg_active = false;
     bool        cdg_paused = false;
+    bool        cdg_black_transparent = false;
     std::string cdg_path;
     std::string cdg_audio_path;
     CDG_Decoder cdg_decoder;

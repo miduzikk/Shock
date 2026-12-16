@@ -184,7 +184,11 @@ void CDG_Decoder::to_rgba(uint8_t* out) const {
             px[0] = palette_[idx][0];
             px[1] = palette_[idx][1];
             px[2] = palette_[idx][2];
-            px[3] = (idx == transparent_) ? 0 : palette_[idx][3];
+            bool transparent = (idx == transparent_);
+            if (!transparent && black_transparent_ &&
+                palette_[idx][0] == 0 && palette_[idx][1] == 0 && palette_[idx][2] == 0)
+                transparent = true;
+            px[3] = transparent ? 0 : palette_[idx][3];
         }
     }
 }

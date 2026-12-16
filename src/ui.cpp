@@ -33,6 +33,7 @@ static void save_enh_settings(const UI_Context& ctx) {
     std::fprintf(f, "scale=%d\n", ctx.enh_scale);
     std::fprintf(f, "open=%d\n", ctx.show_enhancements ? 1 : 0);
     std::fprintf(f, "realism=%d\n", ctx.realism_mode ? 1 : 0);
+    std::fprintf(f, "cdg_black=%d\n", ctx.cdg_black_transparent ? 1 : 0);
     std::fclose(f);
 }
 
@@ -56,6 +57,7 @@ static void load_enh_settings(UI_Context& ctx) {
         else if (std::sscanf(line, "scale=%d", &i) == 1) ctx.enh_scale = std::clamp(i, 1, 4);
         else if (std::sscanf(line, "open=%d", &i) == 1) ctx.show_enhancements = (i != 0);
         else if (std::sscanf(line, "realism=%d", &i) == 1) ctx.realism_mode = (i != 0);
+        else if (std::sscanf(line, "cdg_black=%d", &i) == 1) ctx.cdg_black_transparent = (i != 0);
     }
     std::fclose(f);
     // Migrate older configs. The previous default was mode 1 (hardware/best);
@@ -527,6 +529,7 @@ static bool cdg_start(UI_Context& ctx, const std::string& cdg_path) {
         ctx.informer_logs.push_back("[CDG] Failed to load file: " + cdg_path);
         return false;
     }
+    ctx.cdg_decoder.set_black_transparent(ctx.cdg_black_transparent);
     std::string audio = find_cdg_audio(cdg_path);
     if (audio.empty()) {
         ctx.informer_logs.push_back(
@@ -581,34 +584,36 @@ static void cdg_toggle_paused(UI_Context& ctx) {
 
 static void cdg_tick(UI_Context& ctx) {
     if (!ctx.cdg_active) return;
-    if (ctx.cdg_paused) return;
-    SDL_AudioDeviceID dev = (SDL_AudioDeviceID)ctx.cdg_audio_dev;
-    const double bytes_per_sec = 48000.0 * 2.0 * 2.0;
+    bool changed = false;
+    if (!ctx.cdg_paused) {
+        SDL_AudioDeviceID dev = (SDL_AudioDeviceID)ctx.cdg_audio_dev;
+        const double bytes_per_sec = 48000.0 * 2.0 * 2.0;
 
-    if (dev) {
-        if (!ctx.cdg_audio_eof) {
-            int guard = 0;
-            while (SDL_GetQueuedAudioSize(dev) < (Uint32)(bytes_per_sec * 0.6) &&
-                   guard++ < 64) {
-                Audio_Samples s;
-                if (!ctx.cdg_audio_dec.next_samples(s)) {
-                    ctx.cdg_audio_eof = true;
-                    break;
-                }
-                if (!s.pcm.empty() && s.sample_rate == 48000 && s.channels == 2) {
-                    SDL_QueueAudio(dev, s.pcm.data(), (Uint32)s.pcm.size());
-                    ctx.cdg_audio_queued += s.pcm.size();
+        if (dev) {
+            if (!ctx.cdg_audio_eof) {
+                int guard = 0;
+                while (SDL_GetQueuedAudioSize(dev) < (Uint32)(bytes_per_sec * 0.6) &&
+                       guard++ < 64) {
+                    Audio_Samples s;
+                    if (!ctx.cdg_audio_dec.next_samples(s)) {
+                        ctx.cdg_audio_eof = true;
+                        break;
+                    }
+                    if (!s.pcm.empty() && s.sample_rate == 48000 && s.channels == 2) {
+                        SDL_QueueAudio(dev, s.pcm.data(), (Uint32)s.pcm.size());
+                        ctx.cdg_audio_queued += s.pcm.size();
+                    }
                 }
             }
+            Uint32 q = SDL_GetQueuedAudioSize(dev);
+            int64_t played_bytes = (int64_t)ctx.cdg_audio_queued - (int64_t)q;
+            if (played_bytes < 0) played_bytes = 0;
+            ctx.cdg_time = ctx.cdg_audio_base + (double)played_bytes / bytes_per_sec;
         }
-        Uint32 q = SDL_GetQueuedAudioSize(dev);
-        int64_t played_bytes = (int64_t)ctx.cdg_audio_queued - (int64_t)q;
-        if (played_bytes < 0) played_bytes = 0;
-        ctx.cdg_time = ctx.cdg_audio_base + (double)played_bytes / bytes_per_sec;
-    }
 
-    size_t target = (size_t)(ctx.cdg_time * 300.0);
-    bool changed = ctx.cdg_decoder.advance_to(target + 1);
+        size_t target = (size_t)(ctx.cdg_time * 300.0);
+        changed = ctx.cdg_decoder.advance_to(target + 1);
+    }
     if (changed || ctx.cdg_dirty || !ctx.cdg_texture) {
         ctx.cdg_rgba.resize((size_t)CDG_Decoder::VIEW_W * CDG_Decoder::VIEW_H * 4);
         ctx.cdg_decoder.to_rgba(ctx.cdg_rgba.data());
@@ -2492,6 +2497,13 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
                     { "Images", "*.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.bmp *.BMP "
                                 "*.gif *.GIF *.tga *.TGA *.webp *.WEBP" }).result();
                 if (!sel.empty()) cdg_load_bg(ctx, sel[0]);
+            }
+            if (ImGui::MenuItem("Black is transparent for CD+G", nullptr,
+                                ctx.cdg_black_transparent)) {
+                ctx.cdg_black_transparent = !ctx.cdg_black_transparent;
+                ctx.cdg_decoder.set_black_transparent(ctx.cdg_black_transparent);
+                ctx.cdg_dirty = true;
+                save_enh_settings(ctx);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Audio", nullptr, ctx.pl_audio)) {

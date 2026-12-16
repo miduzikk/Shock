@@ -28,6 +28,10 @@ public:
     // Reset and fast-forward to `target` (used for backward seeks).
     bool seek_to(size_t target);
 
+    // Treat pure-black palette entries as transparent (for discs that do not
+    // send Define Transparent Color).
+    void set_black_transparent(bool on) { black_transparent_ = on; }
+
     // Convert the visible 288x192 area (respecting scroll offsets) to RGBA8.
     void to_rgba(uint8_t* out) const;
 
@@ -39,6 +43,7 @@ private:
     uint8_t h_offset_ = 0;
     uint8_t v_offset_ = 0;
     int     transparent_ = -1;   // palette index from Define Transparent Color
+    bool    black_transparent_ = false;
     size_t  packet_ = 0;
     bool    loaded_ = false;
 
