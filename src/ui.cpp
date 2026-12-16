@@ -503,19 +503,48 @@ static void cdg_stop(UI_Context& ctx) {
 }
 
 static bool cdg_load_bg(UI_Context& ctx, const std::string& path) {
-    std::vector<uint8_t> rgba;
-    int w = 0, h = 0;
-    if (!load_image_rgba(path, rgba, w, h) || w <= 0 || h <= 0) {
+    std::vector<uint8_t> src;
+    int sw = 0, sh = 0;
+    if (!load_image_rgba(path, src, sw, sh) || sw <= 0 || sh <= 0) {
         ctx.informer_logs.push_back("[CDG] Failed to load background image: " + path);
         return false;
     }
-    upload_rgba_texture(ctx.sdl_renderer, ctx.cdg_bg_texture,
-                        ctx.cdg_bg_w, ctx.cdg_bg_h, w, h, rgba.data());
-    if (!ctx.cdg_bg_texture) {
-        ctx.informer_logs.push_back("[CDG] Failed to create background texture");
-        return false;
+    // Cover-scale to the CD+G viewport once; each frame then just blends it
+    // with the decoded CD+G pixels, so transparency always shows the image.
+    const int DW = CDG_Decoder::VIEW_W, DH = CDG_Decoder::VIEW_H;
+    ctx.cdg_bg_rgba.assign((size_t)DW * DH * 4, 0);
+    double scale = std::max((double)DW / (double)sw, (double)DH / (double)sh);
+    double offset_x = (DW - sw * scale) * 0.5;
+    double offset_y = (DH - sh * scale) * 0.5;
+    for (int y = 0; y < DH; y++) {
+        double fy = (y - offset_y) / scale;
+        if (fy < 0) fy = 0;
+        if (fy > sh - 1) fy = sh - 1;
+        int y0 = (int)fy;
+        int y1 = std::min(y0 + 1, sh - 1);
+        double ty = fy - y0;
+        for (int x = 0; x < DW; x++) {
+            double fx = (x - offset_x) / scale;
+            if (fx < 0) fx = 0;
+            if (fx > sw - 1) fx = sw - 1;
+            int x0 = (int)fx;
+            int x1 = std::min(x0 + 1, sw - 1);
+            double tx = fx - x0;
+            const uint8_t* p00 = src.data() + ((size_t)y0 * sw + x0) * 4;
+            const uint8_t* p10 = src.data() + ((size_t)y0 * sw + x1) * 4;
+            const uint8_t* p01 = src.data() + ((size_t)y1 * sw + x0) * 4;
+            const uint8_t* p11 = src.data() + ((size_t)y1 * sw + x1) * 4;
+            uint8_t* d = ctx.cdg_bg_rgba.data() + ((size_t)y * DW + x) * 4;
+            for (int c = 0; c < 3; c++) {
+                double v = (p00[c] * (1 - tx) + p10[c] * tx) * (1 - ty) +
+                           (p01[c] * (1 - tx) + p11[c] * tx) * ty;
+                d[c] = (uint8_t)std::clamp(v + 0.5, 0.0, 255.0);
+            }
+            d[3] = 255;
+        }
     }
-    SDL_SetTextureScaleMode(ctx.cdg_bg_texture, SDL_ScaleModeBest);
+    ctx.cdg_has_bg = true;
+    ctx.cdg_dirty = true;
     ctx.informer_logs.push_back("[CDG] Background image: " +
                                 std::filesystem::path(path).filename().string());
     return true;
@@ -617,6 +646,22 @@ static void cdg_tick(UI_Context& ctx) {
     if (changed || ctx.cdg_dirty || !ctx.cdg_texture) {
         ctx.cdg_rgba.resize((size_t)CDG_Decoder::VIEW_W * CDG_Decoder::VIEW_H * 4);
         ctx.cdg_decoder.to_rgba(ctx.cdg_rgba.data());
+        // Bake the background into transparent CD+G pixels. Doing it on the CPU
+        // guarantees the image shows regardless of ImGui/SDL blending quirks.
+        if (ctx.cdg_has_bg && ctx.cdg_bg_rgba.size() == ctx.cdg_rgba.size()) {
+            for (size_t i = 0; i < ctx.cdg_rgba.size(); i += 4) {
+                uint8_t a = ctx.cdg_rgba[i + 3];
+                const uint8_t* bg = &ctx.cdg_bg_rgba[i];
+                if (a == 255) continue;
+                for (int c = 0; c < 3; c++) {
+                    uint8_t v = (a == 0)
+                        ? bg[c]
+                        : (uint8_t)((ctx.cdg_rgba[i + c] * a + bg[c] * (255 - a)) / 255);
+                    ctx.cdg_rgba[i + c] = v;
+                }
+                ctx.cdg_rgba[i + 3] = 255;
+            }
+        }
         upload_rgba_texture(ctx.sdl_renderer, ctx.cdg_texture,
                             ctx.cdg_tex_w, ctx.cdg_tex_h,
                             CDG_Decoder::VIEW_W, CDG_Decoder::VIEW_H,
@@ -644,15 +689,6 @@ static void cdg_draw(UI_Context& ctx) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
                       IM_COL32(0, 0, 0, 255));
-    if (ctx.cdg_bg_texture && ctx.cdg_bg_w > 0 && ctx.cdg_bg_h > 0) {
-        float bs = std::max(avail.x / (float)ctx.cdg_bg_w,
-                            avail.y / (float)ctx.cdg_bg_h);
-        ImVec2 bsz((float)ctx.cdg_bg_w * bs, (float)ctx.cdg_bg_h * bs);
-        ImVec2 bpos(vp->Pos.x + (avail.x - bsz.x) * 0.5f,
-                    vp->Pos.y + (avail.y - bsz.y) * 0.5f);
-        dl->AddImage((ImTextureID)(intptr_t)ctx.cdg_bg_texture, bpos,
-                     ImVec2(bpos.x + bsz.x, bpos.y + bsz.y));
-    }
     float ar = (float)CDG_Decoder::VIEW_W / (float)CDG_Decoder::VIEW_H;
     float w = avail.x, h = w / ar;
     if (h > avail.y) { h = avail.y; w = h * ar; }

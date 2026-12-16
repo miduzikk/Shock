@@ -245,9 +245,8 @@ struct UI_Context {
     SDL_Texture* cdg_texture = nullptr;
     int         cdg_tex_w = 0;
     int         cdg_tex_h = 0;
-    SDL_Texture* cdg_bg_texture = nullptr;
-    int         cdg_bg_w = 0;
-    int         cdg_bg_h = 0;
+    std::vector<uint8_t> cdg_bg_rgba;   // cover-scaled to 288x192
+    bool        cdg_has_bg = false;
     std::vector<uint8_t> cdg_rgba;
 };
 
