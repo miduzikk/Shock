@@ -35,6 +35,10 @@ public:
     bool seek_byte(int64_t byte_offset);
     bool seek_ptm(int64_t ptm_90k);
 
+    // Byte offset of the last audio packet read from the file (useful to
+    // re-seek another audio stream to the same position).
+    int64_t last_byte_position() const;
+
     // Decode one audio frame (converted to S16 interleaved). When end_byte >= 0
     // decoding stops before the packet at that offset so playback can loop
     // inside a menu's VOBU run. Returns false on EOF/error.

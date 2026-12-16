@@ -19,6 +19,7 @@ struct MPEG_Audio_Decoder::Impl {
     int              out_rate = 48000;
     int              out_channels = 2;
     bool             eof_flushed = false;
+    int64_t          last_pos = 0;
 };
 
 static bool ensure_swr(MPEG_Audio_Decoder::Impl* im, AVFrame* f) {
@@ -152,7 +153,12 @@ bool MPEG_Audio_Decoder::open(const std::string& path, int out_rate, int out_cha
 
     impl_->in_rate = st->codecpar->sample_rate > 0 ? st->codecpar->sample_rate : 48000;
     impl_->eof_flushed = false;
+    impl_->last_pos = 0;
     return true;
+}
+
+int64_t MPEG_Audio_Decoder::last_byte_position() const {
+    return impl_ ? impl_->last_pos : 0;
 }
 
 bool MPEG_Audio_Decoder::seek_byte(int64_t byte_offset) {
@@ -164,6 +170,7 @@ bool MPEG_Audio_Decoder::seek_byte(int64_t byte_offset) {
     avcodec_flush_buffers(impl_->cc);
     if (impl_->swr) swr_free(&impl_->swr); // resampler may be in a stale state
     impl_->eof_flushed = false;
+    impl_->last_pos = byte_offset;
     return true;
 }
 
@@ -207,6 +214,7 @@ bool MPEG_Audio_Decoder::next_samples(Audio_Samples& out, int64_t end_byte) {
             av_packet_unref(impl_->pkt);
             continue;
         }
+        if (impl_->pkt->pos >= 0) impl_->last_pos = impl_->pkt->pos;
         int sent = avcodec_send_packet(impl_->cc, impl_->pkt);
         av_packet_unref(impl_->pkt);
         if (sent < 0) continue;

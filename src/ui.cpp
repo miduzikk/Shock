@@ -1684,15 +1684,28 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
             if (want_stream < 0) want_stream = 0;
             if (want_stream != ctx.pl_audio_stream) {
                 int64_t cur = current_ptm();
+                // Use the current VOBU position (time-aligned) rather than a
+                // PTS: compilation VOBs can restart PTS per song, so a PTS
+                // seek may jump to another track. Fall back to the last audio
+                // packet / video frame position.
+                int64_t seek_pos = 0;
+                if (ctx.pl_nav_lba >= ctx.pl_vob_start)
+                    seek_pos = (int64_t)(ctx.pl_nav_lba - ctx.pl_vob_start) * 2048;
+                if (seek_pos <= 0)
+                    seek_pos = ctx.pl_audio_dec.last_byte_position();
+                if (seek_pos <= 0) seek_pos = ctx.pl_cur_pos;
+                if (seek_pos <= 0) seek_pos = ctx.pl_cell_start;
                 ctx.pl_audio_dec.close();
                 bool opened = ctx.pl_audio_dec.open(ctx.pl_audio_path, 48000, 2,
                                                     want_stream) &&
                               ctx.pl_audio_dec.has_audio();
                 bool seek_ok = false;
                 if (opened) {
-                    seek_ok = ctx.pl_ptm_valid
-                                  ? ctx.pl_audio_dec.seek_ptm(cur)
-                                  : ctx.pl_audio_dec.seek_byte(ctx.pl_cur_pos);
+                    // Seek by byte position: on multi-song VOBs a PTS seek can
+                    // land at the start of the file (i.e. another song).
+                    seek_ok = ctx.pl_audio_dec.seek_byte(seek_pos);
+                    if (!seek_ok && ctx.pl_ptm_valid)
+                        seek_ok = ctx.pl_audio_dec.seek_ptm(cur);
                 }
                 if (opened && seek_ok) {
                     ctx.pl_audio_stream = want_stream;
@@ -1704,8 +1717,14 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                 } else {
                     ctx.pl_audio_dec.open(ctx.pl_audio_path, 48000, 2,
                                           ctx.pl_audio_stream);
-                    if (ctx.pl_ptm_valid) ctx.pl_audio_dec.seek_ptm(cur);
-                    else ctx.pl_audio_dec.seek_byte(ctx.pl_cur_pos);
+                    bool reseek = ctx.pl_audio_dec.seek_byte(seek_pos);
+                    if (!reseek && ctx.pl_ptm_valid)
+                        ctx.pl_audio_dec.seek_ptm(cur);
+                    ctx.pl_audio_eof = false;
+                    ctx.pl_audio_eof_clock = -1.0;
+                    SDL_ClearQueuedAudio(dev);
+                    ctx.pl_audio_queued_total = 0;
+                    ctx.pl_audio_base_clock = ctx.pl_play_clock;
                 }
             }
 
