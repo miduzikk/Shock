@@ -80,13 +80,23 @@ void MPEG_Video_Decoder::close() {
     impl_->eof_flushed = false;
 }
 
-bool MPEG_Video_Decoder::open(const std::string& path) {
+bool MPEG_Video_Decoder::open(const std::string& path, int64_t probe_offset) {
     close();
     if (!impl_) return false;
 
     if (avformat_open_input(&impl_->fmt, path.c_str(), nullptr, nullptr) < 0) {
         close();
         return false;
+    }
+    // Some VOBs (notably split karaoke VOBs) contain no video near the start of
+    // the file but do contain it at the cell offset. Probe from there so the
+    // video stream is discovered instead of falling back to a sibling VOB.
+    if (probe_offset > 0 && impl_->fmt->pb) {
+        if (avio_seek(impl_->fmt->pb, probe_offset, SEEK_SET) < 0) {
+            close();
+            return false;
+        }
+        avformat_flush(impl_->fmt);
     }
     if (avformat_find_stream_info(impl_->fmt, nullptr) < 0) {
         close();

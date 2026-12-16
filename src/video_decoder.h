@@ -22,7 +22,9 @@ public:
     MPEG_Video_Decoder& operator=(const MPEG_Video_Decoder&) = delete;
 
     // Open a VOB / MPEG-PS file. Closes any previously opened file.
-    bool open(const std::string& path);
+    // probe_offset >= 0 makes stream discovery start at that byte offset; some
+    // karaoke VOBs only contain a video stream partway through the file.
+    bool open(const std::string& path, int64_t probe_offset = -1);
     void close();
     bool is_open() const;
 
