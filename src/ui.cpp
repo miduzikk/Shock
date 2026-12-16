@@ -906,7 +906,11 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
     ctx.pl_audio_eof = false;
     ctx.pl_audio_eof_clock = -1.0;
     ctx.pl_video.close();
-    ctx.pl_video_ok = ctx.pl_video.open(path) && ctx.pl_video.seek_byte(ctx.pl_cell_start);
+    // Video may live in a different VOB than the cell's audio/subpictures on
+    // karaoke discs, so keep a separate path for the video decoder and never
+    // use it for audio.
+    std::string video_path = path;
+    ctx.pl_video_ok = ctx.pl_video.open(video_path) && ctx.pl_video.seek_byte(ctx.pl_cell_start);
 
     // Some karaoke discs store the video and an audio-only copy in separate VOB
     // files (e.g. VTS_01_3.VOB is audio+subpicture only, while VTS_01_4.VOB
@@ -935,12 +939,11 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
             std::string cp;
             if (!drive.get_file_full_path(sibs[oi], cp)) continue;
             if (ctx.pl_video.open(cp) && ctx.pl_video.seek_byte(ctx.pl_cell_start)) {
-                vob = sibs[oi];
-                path = cp;
-                ctx.pl_vob = vob;
-                ctx.pl_vob_start = drive.get_file_start_lba(vob);
+                // Use this file only for video; audio and subpictures stay in
+                // the original cell VOB (path / ctx.pl_vob).
+                video_path = cp;
                 ctx.pl_video_ok = true;
-                logs.push_back("[PLAYER] video VOB fallback: " + vob);
+                logs.push_back("[PLAYER] video VOB fallback: " + sibs[oi]);
                 break;
             }
             ctx.pl_video.close();
