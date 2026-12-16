@@ -2572,6 +2572,65 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             ImGui::EndMenu();
         }
 
+        if (ImGui::BeginMenu("Config")) {
+            bool have_pgc = ctx.pl_active || ctx.pl_pgc.number_of_cells > 0;
+            if (!have_pgc) {
+                ImGui::TextDisabled("No DVD-Video loaded");
+            } else {
+                const PGC& pgc = ctx.pl_pgc;
+                int audio_count = 0, sub_count = 0;
+                for (int i = 0; i < 8; i++)
+                    if (pgc.audio_stream_control[i][0] & 0x80) audio_count++;
+                for (int i = 0; i < 32; i++)
+                    if (pgc.subpicture_stream_control[i][0] & 0x80) sub_count++;
+
+                ImGui::TextDisabled("Audio streams: %d", audio_count);
+                ImGui::TextDisabled("Subtitle streams: %d", sub_count);
+                ImGui::Separator();
+
+                if (ImGui::BeginMenu("Audio stream", audio_count > 0)) {
+                    int cur = (int)vm.SPRM[1];
+                    for (int i = 0; i < 8; i++) {
+                        uint8_t ctl = pgc.audio_stream_control[i][0];
+                        if (!(ctl & 0x80)) continue;
+                        int sn = ctl & 0x07;
+                        char lbl[48];
+                        std::snprintf(lbl, sizeof(lbl), "Track %d (stream %d)", i + 1, sn);
+                        if (ImGui::MenuItem(lbl, nullptr, cur == sn)) {
+                            vm.SPRM[1] = (uint16_t)sn;
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+
+                if (ImGui::BeginMenu("Subtitle stream", sub_count > 0)) {
+                    bool subs_on = subpicture_display_enabled(vm.SPRM[2]);
+                    if (ImGui::MenuItem("Off", nullptr, !subs_on)) {
+                        vm.SPRM[2] = 62;
+                        ctx.pl_spu_lba = 0;
+                        ctx.pl_rendered_spu = 0;
+                        ctx.pl_rendered_highlight = -1;
+                    }
+                    for (int i = 0; i < 32; i++) {
+                        uint8_t ctl = pgc.subpicture_stream_control[i][0];
+                        if (!(ctl & 0x80)) continue;
+                        int sn = ctl & 0x1F;
+                        bool selected = subs_on && ((vm.SPRM[2] & 0x3F) == sn);
+                        char lbl[56];
+                        std::snprintf(lbl, sizeof(lbl), "Track %d (stream %d)", i + 1, sn);
+                        if (ImGui::MenuItem(lbl, nullptr, selected)) {
+                            vm.SPRM[2] = (uint16_t)(0x40 | sn);
+                            ctx.pl_spu_lba = 0;
+                            ctx.pl_rendered_spu = 0;
+                            ctx.pl_rendered_highlight = -1;
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+            }
+            ImGui::EndMenu();
+        }
+
         if (ImGui::BeginMenu("Tools")) {
             if (ImGui::MenuItem("Informer", nullptr, ctx.show_informer_window)) {
                 ctx.show_informer_window = !ctx.show_informer_window;
