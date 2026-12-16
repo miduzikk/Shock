@@ -244,6 +244,9 @@ struct UI_Context {
     SDL_Texture* cdg_texture = nullptr;
     int         cdg_tex_w = 0;
     int         cdg_tex_h = 0;
+    SDL_Texture* cdg_bg_texture = nullptr;
+    int         cdg_bg_w = 0;
+    int         cdg_bg_h = 0;
     std::vector<uint8_t> cdg_rgba;
 };
 

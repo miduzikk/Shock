@@ -38,6 +38,7 @@ private:
     uint8_t palette_[16][4] = {};   // RGBA
     uint8_t h_offset_ = 0;
     uint8_t v_offset_ = 0;
+    int     transparent_ = -1;   // palette index from Define Transparent Color
     size_t  packet_ = 0;
     bool    loaded_ = false;
 

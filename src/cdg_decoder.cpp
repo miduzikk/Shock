@@ -12,6 +12,7 @@ void CDG_Decoder::reset() {
         palette_[i][3] = 255;
     }
     h_offset_ = v_offset_ = 0;
+    transparent_ = -1;
     packet_ = 0;
     scratch_.assign((size_t)WIDTH * HEIGHT, 0);
 }
@@ -125,7 +126,9 @@ void CDG_Decoder::exec_packet(const uint8_t* p, bool& changed) {
             scroll(h_cmd, v_cmd, color, inst == 0x14, changed);
             break;
         }
-        case 0x1C: // Define transparent color (standalone: keep everything opaque)
+        case 0x1C: // Define transparent color
+            transparent_ = d[0] & 0x0F;
+            changed = true;
             break;
         case 0x1E:   // Load color table low (0..7)
         case 0x1F: { // Load color table high (8..15)
@@ -181,7 +184,7 @@ void CDG_Decoder::to_rgba(uint8_t* out) const {
             px[0] = palette_[idx][0];
             px[1] = palette_[idx][1];
             px[2] = palette_[idx][2];
-            px[3] = palette_[idx][3];
+            px[3] = (idx == transparent_) ? 0 : palette_[idx][3];
         }
     }
 }

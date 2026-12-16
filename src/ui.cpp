@@ -6,6 +6,7 @@
 #include "png_writer.h"
 #include "video_decoder.h"
 #include "upscaler.h"
+#include "image_loader.h"
 #include "portable-file-dialogs.h"
 #include <SDL2/SDL.h>
 #include <algorithm>
@@ -499,6 +500,25 @@ static void cdg_stop(UI_Context& ctx) {
     ctx.cdg_decoder.reset();
 }
 
+static bool cdg_load_bg(UI_Context& ctx, const std::string& path) {
+    std::vector<uint8_t> rgba;
+    int w = 0, h = 0;
+    if (!load_image_rgba(path, rgba, w, h) || w <= 0 || h <= 0) {
+        ctx.informer_logs.push_back("[CDG] Failed to load background image: " + path);
+        return false;
+    }
+    upload_rgba_texture(ctx.sdl_renderer, ctx.cdg_bg_texture,
+                        ctx.cdg_bg_w, ctx.cdg_bg_h, w, h, rgba.data());
+    if (!ctx.cdg_bg_texture) {
+        ctx.informer_logs.push_back("[CDG] Failed to create background texture");
+        return false;
+    }
+    SDL_SetTextureScaleMode(ctx.cdg_bg_texture, SDL_ScaleModeBest);
+    ctx.informer_logs.push_back("[CDG] Background image: " +
+                                std::filesystem::path(path).filename().string());
+    return true;
+}
+
 static bool cdg_start(UI_Context& ctx, const std::string& cdg_path) {
     cdg_stop(ctx);
     player_stop(ctx);
@@ -616,6 +636,18 @@ static void cdg_draw(UI_Context& ctx) {
     ImGui::PopStyleVar();
 
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                      IM_COL32(0, 0, 0, 255));
+    if (ctx.cdg_bg_texture && ctx.cdg_bg_w > 0 && ctx.cdg_bg_h > 0) {
+        float bs = std::max(avail.x / (float)ctx.cdg_bg_w,
+                            avail.y / (float)ctx.cdg_bg_h);
+        ImVec2 bsz((float)ctx.cdg_bg_w * bs, (float)ctx.cdg_bg_h * bs);
+        ImVec2 bpos(vp->Pos.x + (avail.x - bsz.x) * 0.5f,
+                    vp->Pos.y + (avail.y - bsz.y) * 0.5f);
+        dl->AddImage((ImTextureID)(intptr_t)ctx.cdg_bg_texture, bpos,
+                     ImVec2(bpos.x + bsz.x, bpos.y + bsz.y));
+    }
     float ar = (float)CDG_Decoder::VIEW_W / (float)CDG_Decoder::VIEW_H;
     float w = avail.x, h = w / ar;
     if (h > avail.y) { h = avail.y; w = h * ar; }
@@ -2454,6 +2486,12 @@ void ui_render(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser, DVD_VM& vm
             if (ImGui::MenuItem("Stop", nullptr, false, ctx.pl_active || ctx.cdg_active)) {
                 if (ctx.cdg_active) cdg_stop(ctx);
                 else player_stop(ctx);
+            }
+            if (ImGui::MenuItem("Open BG image for CD+G...", nullptr, false, ctx.cdg_active)) {
+                auto sel = pfd::open_file("Select CD+G background image", ".",
+                    { "Images", "*.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.bmp *.BMP "
+                                "*.gif *.GIF *.tga *.TGA *.webp *.WEBP" }).result();
+                if (!sel.empty()) cdg_load_bg(ctx, sel[0]);
             }
             ImGui::Separator();
             if (ImGui::MenuItem("Audio", nullptr, ctx.pl_audio)) {
