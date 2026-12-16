@@ -975,6 +975,7 @@ static bool player_load_cell(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& pars
     ctx.pl_audio_path = path;
     ctx.pl_audio_queued_total = 0;
     ctx.pl_audio_base_clock = 0.0;
+    ctx.pl_audio_resync_ptm = -1;
     if (ctx.bv_audio_dev) SDL_ClearQueuedAudio(ctx.bv_audio_dev);
     if (ctx.pl_audio) {
         int want = (int)vm.SPRM[1];
@@ -1444,6 +1445,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
         if (ctx.bv_audio_dev) SDL_ClearQueuedAudio(ctx.bv_audio_dev);
         ctx.pl_audio_queued_total = 0;
         ctx.pl_audio_base_clock = 0.0;
+        ctx.pl_audio_resync_ptm = -1;
     };
 
     auto handle_cell_end = [&]() -> bool {
@@ -1714,6 +1716,7 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                     SDL_ClearQueuedAudio(dev);
                     ctx.pl_audio_queued_total = 0;
                     ctx.pl_audio_base_clock = ctx.pl_play_clock;
+                    ctx.pl_audio_resync_ptm = cur;
                 } else {
                     ctx.pl_audio_dec.open(ctx.pl_audio_path, 48000, 2,
                                           ctx.pl_audio_stream);
@@ -1725,12 +1728,13 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                     SDL_ClearQueuedAudio(dev);
                     ctx.pl_audio_queued_total = 0;
                     ctx.pl_audio_base_clock = ctx.pl_play_clock;
+                    ctx.pl_audio_resync_ptm = cur;
                 }
             }
 
             const Uint32 target = 48000u * 4u * 400u / 1000u; // ~400 ms
             Uint32 queued = SDL_GetQueuedAudioSize(dev);
-            int abudget = 24;
+            int abudget = (ctx.pl_audio_resync_ptm >= 0) ? 400 : 24;
             while (!ctx.pl_audio_eof && queued < target && abudget-- > 0) {
                 Audio_Samples s;
                 bool ok = ctx.pl_audio_dec.next_samples(s, bound);
@@ -1745,6 +1749,14 @@ static void player_tick(UI_Context& ctx, DVD_Drive& drive, DVD_Parser& parser,
                     }
                 }
                 if (!ok || s.pcm.empty()) break;
+                // After an audio-track switch we may have restarted at the
+                // start of the current VOBU. Drop samples until we reach the
+                // current video PTS so audio lines up with the picture/subs.
+                if (ctx.pl_audio_resync_ptm >= 0) {
+                    int64_t pts = ctx.pl_audio_dec.last_frame_pts();
+                    if (pts >= 0 && pts < ctx.pl_audio_resync_ptm) continue;
+                    ctx.pl_audio_resync_ptm = -1;
+                }
                 SDL_QueueAudio(dev, s.pcm.data(), (Uint32)s.pcm.size());
                 ctx.pl_audio_queued_total += s.pcm.size();
                 queued += (Uint32)s.pcm.size();

@@ -172,6 +172,7 @@ struct UI_Context {
     VOB_Parser*  pl_scanner = nullptr;   // persistent incremental scanner
     uint64_t    pl_audio_queued_total = 0;
     double      pl_audio_base_clock = 0.0;
+    int64_t     pl_audio_resync_ptm = -1;  // discard audio until this PTS after a stream switch
     double      pl_cell_duration = 0.0;   // authored cell playback time (seconds)
     double      pl_next_frame_time = 0.0;
     double      pl_frame_interval = 1.0 / 25.0;

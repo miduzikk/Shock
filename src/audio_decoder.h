@@ -39,6 +39,9 @@ public:
     // re-seek another audio stream to the same position).
     int64_t last_byte_position() const;
 
+    // PTS (90 kHz) of the last decoded audio frame, or -1 if unknown.
+    int64_t last_frame_pts() const;
+
     // Decode one audio frame (converted to S16 interleaved). When end_byte >= 0
     // decoding stops before the packet at that offset so playback can loop
     // inside a menu's VOBU run. Returns false on EOF/error.

@@ -20,6 +20,7 @@ struct MPEG_Audio_Decoder::Impl {
     int              out_channels = 2;
     bool             eof_flushed = false;
     int64_t          last_pos = 0;
+    int64_t          last_pts = -1;
 };
 
 static bool ensure_swr(MPEG_Audio_Decoder::Impl* im, AVFrame* f) {
@@ -154,11 +155,16 @@ bool MPEG_Audio_Decoder::open(const std::string& path, int out_rate, int out_cha
     impl_->in_rate = st->codecpar->sample_rate > 0 ? st->codecpar->sample_rate : 48000;
     impl_->eof_flushed = false;
     impl_->last_pos = 0;
+    impl_->last_pts = -1;
     return true;
 }
 
 int64_t MPEG_Audio_Decoder::last_byte_position() const {
     return impl_ ? impl_->last_pos : 0;
+}
+
+int64_t MPEG_Audio_Decoder::last_frame_pts() const {
+    return impl_ ? impl_->last_pts : -1;
 }
 
 bool MPEG_Audio_Decoder::seek_byte(int64_t byte_offset) {
@@ -171,6 +177,7 @@ bool MPEG_Audio_Decoder::seek_byte(int64_t byte_offset) {
     if (impl_->swr) swr_free(&impl_->swr); // resampler may be in a stale state
     impl_->eof_flushed = false;
     impl_->last_pos = byte_offset;
+    impl_->last_pts = -1;
     return true;
 }
 
@@ -198,6 +205,9 @@ bool MPEG_Audio_Decoder::next_samples(Audio_Samples& out, int64_t end_byte) {
 
     // Drain frames already buffered by the decoder.
     while (avcodec_receive_frame(impl_->cc, impl_->frame) == 0) {
+        int64_t p = impl_->frame->best_effort_timestamp;
+        if (p == AV_NOPTS_VALUE) p = impl_->frame->pts;
+        if (p != AV_NOPTS_VALUE) impl_->last_pts = p;
         bool ok = convert_audio(impl_, impl_->frame, out);
         av_frame_unref(impl_->frame);
         if (ok) return true;
@@ -220,6 +230,9 @@ bool MPEG_Audio_Decoder::next_samples(Audio_Samples& out, int64_t end_byte) {
         if (sent < 0) continue;
 
         while (avcodec_receive_frame(impl_->cc, impl_->frame) == 0) {
+            int64_t p = impl_->frame->best_effort_timestamp;
+            if (p == AV_NOPTS_VALUE) p = impl_->frame->pts;
+            if (p != AV_NOPTS_VALUE) impl_->last_pts = p;
             bool ok = convert_audio(impl_, impl_->frame, out);
             av_frame_unref(impl_->frame);
             if (ok) return true;
@@ -231,6 +244,9 @@ bool MPEG_Audio_Decoder::next_samples(Audio_Samples& out, int64_t end_byte) {
         avcodec_send_packet(impl_->cc, nullptr);
     }
     while (avcodec_receive_frame(impl_->cc, impl_->frame) == 0) {
+        int64_t p = impl_->frame->best_effort_timestamp;
+        if (p == AV_NOPTS_VALUE) p = impl_->frame->pts;
+        if (p != AV_NOPTS_VALUE) impl_->last_pts = p;
         bool ok = convert_audio(impl_, impl_->frame, out);
         av_frame_unref(impl_->frame);
         if (ok) return true;
